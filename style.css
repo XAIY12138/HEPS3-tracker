@@ -113,6 +113,19 @@ dialog[open]{display:flex;flex-direction:column}
 .row-actions .remove{color:var(--neg)}
 .remove-dialog .btn.primary{background:#bd373b;border-color:#bd373b}
 .remove-dialog .btn.primary:hover:enabled{background:#a72930;border-color:#a72930}
+dialog.quick-done{position:fixed;inset:auto;margin:0;top:clamp(8px,var(--menu-y),100dvh - 100px);left:clamp(8px,var(--menu-x),100vw - 246px);width:min(238px,100vw - 16px);max-height:calc(100dvh - max(var(--menu-y),8px) - 8px);border:1px solid var(--edge);border-radius:12px;box-shadow:0 6px 28px #0f253229,0 2px 6px #0f253211}
+dialog.quick-done.above{top:auto;bottom:max(8px,100dvh - var(--menu-y));max-height:calc(var(--menu-y) - 8px)}
+dialog.quick-done::backdrop{background:transparent;backdrop-filter:none}
+.quick-done .modal-head{padding:6px 6px 5px 12px;gap:5px;border:0}
+.quick-done .modal-head h2{font-size:12px;font-weight:550;color:var(--muted);overflow-wrap:anywhere}
+.quick-done .modal-head .icon{width:26px;height:26px}
+.quick-done .modal-head .svg{width:16px;height:16px}
+.quick-done .modal-body,.quick-done .modal-end [data-close]{display:none}
+.quick-done .modal-end{padding:0 7px 7px;border:0}
+.quick-done #message:not(:empty){padding:6px 12px 10px}
+.quick-done .btn.primary{width:100%;justify-content:flex-start;padding-inline:10px;border:none;height:36px;border-radius:7px;color:var(--deep);background:var(--tint);box-shadow:none}
+.quick-done .btn.primary:hover:enabled{background:#087d70;color:white}
+.quick-done .btn.primary .svg{stroke-width:2.6}
 .file-hover:after{content:"松开以导入组分或读取带隙";position:fixed;inset:14px;pointer-events:none;display:grid;place-items:center;font-size:clamp(18px,3vw,28px);font-weight:650;background:color-mix(in srgb,var(--paper) 92%,transparent);border:2px dashed var(--accent);border-radius:18px;color:var(--deep);z-index:50}
 #importList .warn,.dos-output .warn{color:var(--neg)}
 #importList .row-between p,.dos-output p{min-width:0;overflow-wrap:anywhere}
