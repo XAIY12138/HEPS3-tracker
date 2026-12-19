@@ -106,8 +106,26 @@ dialog[open]{display:flex;flex-direction:column}
 .tabs .dot{margin-right:6px}
 .import-box{padding:16px;border:1px dashed color-mix(in srgb,var(--accent) 50%,var(--edge));background:color-mix(in srgb,var(--tint) 55%,var(--paper));border-radius:12px}
 .import-box.drag{outline:2px solid var(--accent)}.import-box p{font-weight:400;font-size:12px;color:var(--muted)}
-#logResult:not(:empty){margin-top:10px;font-size:13px;overflow-wrap:anywhere}
-#logResult select{width:100%;margin-top:7px}
+.masked-path{-webkit-text-security:disc}
+@supports not (-webkit-text-security:disc){.masked-path{color:transparent;background:var(--wash)!important}}
+.row-actions{display:flex;gap:15px;align-items:center;justify-content:flex-end}
+.row-actions .link{padding-block:5px}
+.row-actions .remove{color:var(--neg)}
+.remove-dialog .btn.primary{background:#bd373b;border-color:#bd373b}
+.remove-dialog .btn.primary:hover:enabled{background:#a72930;border-color:#a72930}
+.file-hover:after{content:"松开以导入组分或读取带隙";position:fixed;inset:14px;pointer-events:none;display:grid;place-items:center;font-size:clamp(18px,3vw,28px);font-weight:650;background:color-mix(in srgb,var(--paper) 92%,transparent);border:2px dashed var(--accent);border-radius:18px;color:var(--deep);z-index:50}
+#importList .warn,.dos-output .warn{color:var(--neg)}
+#importList .row-between p,.dos-output p{min-width:0;overflow-wrap:anywhere}
+.dos-output{margin-top:14px;border:1px solid var(--edge);border-radius:12px;padding:12px 16px 16px;font-size:13px}
+.dos-legend{color:var(--accent);margin:9px 0 4px}
+.dos-plot{display:block;width:100%;color:var(--accent);margin:8px 0;background:var(--wash);border-radius:9px;font-size:12px}
+.dos-plot .guides path{stroke:var(--edge);stroke-dasharray:4 4}
+.dos-plot text{fill:var(--muted)}
+.dos-plot .edges{color:var(--blue)}
+.dos-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.field .gap-edit{font-weight:650;color:var(--deep);background:var(--tint);border-color:var(--accent)}
+.dos-output input[type=checkbox]{width:16px;height:16px;margin:0}
+@media(max-width:520px){.dos-output{padding:10px}.dos-controls{gap:5px}.dos-controls .field{font-size:11px}.dos-controls input{padding-inline:5px}.formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.dos-plot{font-size:15px}}
 .line{margin:18px 0;border:none;border-bottom:1px solid var(--line)}
 .pad-top{margin-top:14px}
 .form-note{font-size:13px;color:var(--muted);padding:10px 12px;background:var(--wash);border-radius:8px;margin-top:10px}
@@ -117,14 +135,6 @@ dialog[open]{display:flex;flex-direction:column}
 #message:not(:empty){padding-block:9px;border-top:1px solid var(--edge)}
 .audit{font-size:13px;padding:9px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.audit time{display:block;color:var(--muted)}
 .elapsed{display:flex;align-items:center;gap:5px;font:12px var(--mono);margin-top:5px;color:var(--muted)}
-.time-entry{border-top:1px solid var(--line);padding:15px 0}
-.time-entry p{overflow-wrap:anywhere}
-.time-entry label{font-size:13px;overflow-wrap:anywhere}
-.time-entry .flex{align-items:flex-start}
-.time-entry select{max-width:100%;width:100%;margin-top:6px}
-.time-entry strong{color:var(--accent)}
-.time-entry .warn{color:var(--neg)}
-.time-list{margin-top:15px}
 .action-stack{display:grid;gap:9px;min-width:0}
 .sync-line,.signer{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
 .sync-line{justify-content:flex-end}.sync-line .link{font-size:12px;max-width:145px;overflow:hidden}
