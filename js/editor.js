@@ -1,8 +1,8 @@
 
-import {escapeHTML as h,nextStage,formatDuration} from './model.js?v=2'
-import {stageGap} from './gaps.js?v=2'
-import {icon} from './icons.js?v=2'
-import {$,chemistry,fractions,options} from './views.js?v=2'
+import {escapeHTML as h,nextStage,formatDuration} from './model.js?v=3'
+import {stageGap} from './gaps.js?v=3'
+import {icon} from './icons.js?v=3'
+import {$,chemistry,fractions,options} from './views.js?v=3'
 
 const numberFields=['cores','nodes','gapEv','durationSeconds','energyHa']
 const dates=['submittedAt','startedAt','endedAt']

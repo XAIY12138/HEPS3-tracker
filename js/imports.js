@@ -1,7 +1,7 @@
-import {escapeHTML as h,parseCSV} from './model.js?v=2'
-import {newTask} from './tasks.js?v=2'
-import {$,chemistry} from './views.js?v=2'
-import {icon} from './icons.js?v=2'
+import {escapeHTML as h,parseCSV} from './model.js?v=3'
+import {newTask} from './tasks.js?v=3'
+import {$,chemistry} from './views.js?v=3'
+import {icon} from './icons.js?v=3'
 
 // Preserve the first filename field as text. The later fields describe the structure.
 export function parseVasp(name,text,config){

@@ -1,7 +1,7 @@
-import {readDos,dosId,applyGaps} from './dos.js?v=2'
-import {escapeHTML as h} from './model.js?v=2'
-import {icon} from './icons.js?v=2'
-import {$,options} from './views.js?v=2'
+import {readDos,dosId,applyGaps} from './dos.js?v=3'
+import {escapeHTML as h} from './model.js?v=3'
+import {icon} from './icons.js?v=3'
+import {$,options} from './views.js?v=3'
 
 const round=v=>Number(v.toFixed(3))
 function chooser(container,multiple,read){

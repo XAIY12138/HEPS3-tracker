@@ -1,16 +1,16 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage} from './model.js?v=2'
-import {demo} from './demo.js?v=2'
-import {icon} from './icons.js?v=2'
-import {GitHubStore} from './github.js?v=2'
-import {editRow} from './editor.js?v=2'
-import {importCompositions} from './imports.js?v=2'
-import {importGaps} from './gaps.js?v=2'
-import {audit,addTask,locations} from './tasks.js?v=2'
-import {boardRepo,boardStore} from './board.js?v=2'
-import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=2'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=3'
+import {demo} from './demo.js?v=3'
+import {icon} from './icons.js?v=3'
+import {GitHubStore} from './github.js?v=3'
+import {editRow} from './editor.js?v=3'
+import {importCompositions} from './imports.js?v=3'
+import {importGaps} from './gaps.js?v=3'
+import {audit,addTask,locations} from './tasks.js?v=3'
+import {boardRepo,boardStore} from './board.js?v=3'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=3'
 
-let state,axis,store,mode,filtered=[],f,timer,saving=false
+let snapshot,state,axis,store,mode,filtered=[],f,timer,saving=false
 const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
 let actor='',nickname='',writable=false,checkedAt=0,checking=null,pending=null,publicRepo=''
 const dialog=$('#dialog')
@@ -62,10 +62,14 @@ function reset(){
  $('#query').value='';$('#unfinished').checked=false
  $('#filters').innerHTML=filterOptions(state.config,f,state.data.compositions,mode)
 }
+function useSnapshot(value){
+ snapshot=value
+ state=workflowView(value)
+}
 function setSource(next,client,payload,identity){
  validateData(payload.config,payload.data,{publicView:next==='board'})
  if(client!==store)store?.clear()
- mode=next;store=client;state=payload
+ mode=next;store=client;useSnapshot(payload)
  writable=mode==='local'||!!identity?.writable
  actor=mode==='local'?nickname:identity?.login||''
  checking=pending=null;checkedAt=Date.now()
@@ -74,9 +78,9 @@ function setSource(next,client,payload,identity){
  render()
 }
 function applySnapshot(value){
- const configChanged=JSON.stringify(state.config)!==JSON.stringify(value.config)
- if(!configChanged&&(mode==='local'?value.version===state.version:JSON.stringify(state.data)===JSON.stringify(value.data)))return
- state=value
+ const configChanged=JSON.stringify(snapshot.config)!==JSON.stringify(value.config)
+ if(!configChanged&&(mode==='local'?value.version===snapshot.version:JSON.stringify(snapshot.data)===JSON.stringify(value.data)))return
+ useSnapshot(value)
  if(configChanged){axis=state.config.elements[0];reset()}
  render()
 }
@@ -182,14 +186,14 @@ function source(intent='',files=[]){
 async function commit(next,message,name=actor){
  if(!writable)throw Error('当前数据源只读。')
  const client=store
- const changed=audit(state.config,state.data,next,name||'本机')
+ const changed=storedWorkflowData(snapshot,state,audit(state.config,state.data,next,name||'本机'))
  if(/(?:github_pat_|gh[pousr]_)[a-zA-Z0-9_]{20,}/.test(JSON.stringify(changed)))
    throw Error('检测到疑似 GitHub 令牌，已停止保存。请检查浏览器是否误填了登录信息。')
- const result=await client.save(state.data,changed,message)
+ const result=await client.save(snapshot.data,changed,message)
  if(store!==client)return
  if(mode==='local')actor=nickname=name
  pending=null;checkedAt=Date.now()
- state={...state,...result};dialog.close();render()
+ useSnapshot({...snapshot,...result});dialog.close();render()
  notify(mode==='github'?'已保存到私有仓库':'已保存到本机私有目录')
 }
 function signature(){
@@ -223,6 +227,37 @@ function openRow(id,stage){
   await commit(next,msg,name)
  }})
 }
+// 快捷菜单和详情编辑共用保存、防重复提交和轮询保护。
+$('#rows').addEventListener('contextmenu',e=>{
+ const cell=e.target.closest('td[data-id][data-stage]')
+ if(!cell||!writable||saving||dialog.open)return
+ const {id,stage:key}=cell.dataset
+ const {data,config}=state
+ const row=data.compositions.find(r=>r.id===id)
+ if(row?.stages[key]?.status!=='claimed')return
+ e.preventDefault()
+ const stage=config.stages.find(s=>s.key===key)
+ const pill=cell.querySelector('.pill')
+ const rect=pill.getBoundingClientRect()
+ const pointer=e.clientX||e.clientY
+ const x=pointer?e.clientX:rect.left,y=pointer?e.clientY:rect.bottom
+ pill.focus({preventScroll:true})
+ modal({title:id+' · '+stage.label,style:'quick-done',html:'',confirm:'标记为已完成',onConfirm:async()=>{
+   const draft=structuredClone(row)
+   draft.stages[key].status='done'
+   await commit({...data,compositions:data.compositions.map(r=>r===row?draft:r)},'update ['+id+'] '+key+' done')
+ }})
+ $('#confirm').insertAdjacentHTML('afterbegin',icon('check',16))
+ dialog.style.setProperty('--menu-x',x+'px')
+ dialog.style.setProperty('--menu-y',y+'px')
+ dialog.classList.toggle('above',y>innerHeight/2)
+ $('#confirm').focus({preventScroll:true})
+})
+dialog.addEventListener('click',e=>{
+ if(e.target!==dialog||saving||!dialog.classList.contains('quick-done'))return
+ const {left,right,top,bottom}=dialog.getBoundingClientRect()
+ if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)dialog.close()
+})
 function removeRow(id){
  if(!writable)return
  const {data,config}=state

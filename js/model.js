@@ -48,6 +48,45 @@ export function validateData(config,data,{publicView=false}={}){
   }
   return true
 }
+// 旧库仍按三阶段校验。视图只在空白 D3 上继承认领，不转用旧计算结果。
+export function inheritsCellClaim(stages){
+  const d3=stages.d3bj_600Ry
+  return stages.cell_fixC?.status==='claimed'&&d3?.status==='todo'&&
+    Object.entries(d3).every(([key,value])=>key==='status'||value==null||value==='')
+}
+export function workflowView(snapshot){
+  const {config,data}=snapshot
+  if(!config.stages.some(s=>s.key==='cell_fixC')||!config.stages.some(s=>s.key==='d3bj_600Ry'))return snapshot
+  const stages=config.stages.filter(s=>s.key!=='cell_fixC').map(s=>s.key==='d3bj_600Ry'?
+    {...s,description:'PBE+U+D3(BJ) 同时优化晶胞与原子位置，截断能 600 Ry'}:s)
+  const compositions=data.compositions.map(row=>{
+    const {cell_fixC:old,...visible}=row.stages
+    if(inheritsCellClaim(row.stages)){
+      const d3={...visible.d3bj_600Ry,status:'claimed'}
+      if(old.owner)d3.owner=old.owner
+      if(old.cluster)d3.cluster=old.cluster
+      visible.d3bj_600Ry=d3
+    }
+    return {...row,stages:visible}
+  })
+  return {...snapshot,config:{...config,stages},data:{...data,compositions}}
+}
+// 仅编辑过 D3 才写入沿用的认领，释放后保留审计时间，防止再次继承。
+export function storedWorkflowData(original,view,changed){
+  if(!original.config.stages.some(s=>s.key==='cell_fixC')||view.config.stages.some(s=>s.key==='cell_fixC'))return changed
+  const oldRows=new Map(original.data.compositions.map(r=>[r.id,r]))
+  const shown=new Map(view.data.compositions.map(r=>[r.id,r]))
+  const compositions=changed.compositions.map(row=>{
+    const raw=oldRows.get(row.id),before=shown.get(row.id)
+    if(before===row)return raw
+    const stages={cell_fixC:raw?.stages.cell_fixC??{status:'todo'},...row.stages}
+    if(raw&&inheritsCellClaim(raw.stages)&&JSON.stringify(stages.d3bj_600Ry)===JSON.stringify(before.stages.d3bj_600Ry)){
+      stages.d3bj_600Ry=raw.stages.d3bj_600Ry
+    }
+    return {...row,stages}
+  })
+  return {...changed,compositions}
+}
 export function overall(row){
   const values=Object.values(row.stages).map(s=>s.status)
   if(values.every(x=>x==='done'))return 'done'

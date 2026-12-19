@@ -1,6 +1,6 @@
 
-import {escapeHTML as h,overall,nextStage,gap,formatDuration} from './model.js?v=2'
-import {icon} from './icons.js?v=2'
+import {escapeHTML as h,overall,nextStage,gap,formatDuration} from './model.js?v=3'
+import {icon} from './icons.js?v=3'
 export const $=s=>document.querySelector(s)
 export const options=(choices,chosen)=>choices.map(([v,label])=>`<option value="${h(v)}" ${chosen===v?'selected':''}>${h(label)}</option>`).join('')
 const stats=[['done','已完成','#10947f'],['running','进行中','#4486e3'],['claimed','已认领','#8874ca'],['todo','待计算','#c3cfd9'],['failed','需处理','#e47762']]
@@ -86,7 +86,9 @@ export function renderTable(c,rows,f,axis,mode,writable=false){
  <td title="${fractions(r,c)}"><span class="formula">${chemistry(r,c)}</span><small>${axis} 摩尔分数 ${((r.counts[axis]||0)/c.metalSites).toFixed(3)}</small></td>
  ${c.stages.map(({key,label})=>{
     const s=r.stages[key],status=c.statuses.find(t=>t.key===s.status),cluster=c.clusters.find(t=>t.id===s.cluster)
-    return `<td data-id="${r.id}" data-stage="${key}"><button class="pill" data-id="${r.id}" data-stage="${key}" title="${h(label)} · ${h(cluster?.name||'未指定集群')} · ${formatDuration(s.durationSeconds)}" style="--tone:${status.color||'#64748b'}">${s.status==='done'?icon('check',13):'<i class="dot"></i>'}${h(status.label)}${cluster?'<em>'+h(cluster.short||cluster.id)+'</em>':''}</button>${byline(s.owner)}${elapsed(s.durationSeconds)}</td>`
+    const quick=writable&&s.status==='claimed'
+    const tip=quick?' · 右键标记为已完成':''
+    return `<td data-id="${r.id}" data-stage="${key}"><button class="pill" data-id="${r.id}" data-stage="${key}" ${quick?'aria-haspopup="dialog" aria-keyshortcuts="Shift+F10"':''} title="${h(label)} · ${h(cluster?.name||'未指定集群')} · ${formatDuration(s.durationSeconds)}${tip}" style="--tone:${status.color||'#64748b'}">${s.status==='done'?icon('check',13):'<i class="dot"></i>'}${h(status.label)}${cluster?'<em>'+h(cluster.short||cluster.id)+'</em>':''}</button>${byline(s.owner)}${elapsed(s.durationSeconds)}</td>`
  }).join('')}
  <td>${gap(r,c)!=null?'<span class="gapval">'+gap(r,c)+'</span>':'<span class="dash">—</span>'}</td>
  ${mode==='board'?'':`<td class="muted" title="${h(r.updatedAt)}">${dateText(r.updatedAt)}${byline(r.updatedBy)}</td>`}

@@ -1,4 +1,4 @@
-import { validateData } from './model.js?v=2';
+import { validateData, inheritsCellClaim } from './model.js?v=3';
 
 const CONFIG = 'data/config.json';
 const DATA = 'data/compositions.json';
@@ -46,6 +46,12 @@ function mergeFields(base, local, remote, path, kind) {
   if (kind === 'row') {
     if (!local) throw new Error(`${path} 的记录已变更，未删除。请刷新并核对最新内容。`);
     if (!remote) throw new Error(`${path} 已被删除，不能同时修改。请保留草稿后刷新。`);
+    // 旧版仍可变更晶胞认领。它会改变新版看到的 D3 负责人，不能当作两个独立阶段合并。
+    if (!same(base.stages.d3bj_600Ry, local.stages.d3bj_600Ry) &&
+        (inheritsCellClaim(base.stages) || inheritsCellClaim(remote.stages)) &&
+        !same(base.stages.cell_fixC, remote.stages.cell_fixC)) {
+      throw new Error(`${path} 沿用的认领记录已变更，未提交。请刷新并核对负责人。`);
+    }
     // 同一编号可在删除后重新使用。网页和集群导入均会产生新的创建事件。
     const created = remote.history?.find(e => /^(?:添加任务(?: \/ |$)|从 VASP 导入组分$)/.test(e.action));
     if (created && !base.history?.some(e => e.id === created.id)) {
