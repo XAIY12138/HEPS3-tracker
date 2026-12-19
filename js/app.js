@@ -1,14 +1,14 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=3'
-import {demo} from './demo.js?v=3'
-import {icon} from './icons.js?v=3'
-import {GitHubStore} from './github.js?v=3'
-import {editRow} from './editor.js?v=3'
-import {importCompositions} from './imports.js?v=3'
-import {importGaps} from './gaps.js?v=3'
-import {audit,addTask,locations} from './tasks.js?v=3'
-import {boardRepo,boardStore} from './board.js?v=3'
-import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=3'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=4'
+import {demo} from './demo.js?v=4'
+import {icon} from './icons.js?v=4'
+import {GitHubStore} from './github.js?v=4'
+import {editRow} from './editor.js?v=4'
+import {importCompositions} from './imports.js?v=4'
+import {importGaps} from './gaps.js?v=4'
+import {audit,addTask,locations} from './tasks.js?v=4'
+import {boardRepo,boardStore} from './board.js?v=4'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=4'
 
 let snapshot,state,axis,store,mode,filtered=[],f,timer,saving=false
 const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
@@ -143,7 +143,7 @@ function render(){
  <span id="sync" role="status"></span><button id="refresh" class="link" title="刷新数据" aria-label="刷新数据">${icon('refresh',14)}</button></div>`:''}</div>`
  syncLabel()
  $('#filters').innerHTML=filterOptions(c,f,rows,mode)
- $('#query').placeholder=limited?'搜索组分编号或元素':'编号、元素、负责人或路径'
+ $('#query').placeholder=limited?'搜索组分编号或元素':'编号、负责人、节点或路径'
  $('#query').setAttribute('aria-label',$('#query').placeholder)
  $('#foot').textContent=mode==='demo'?'示例数据仅供体验，不包含科研记录。':sourceNames[mode]+' · 计算状态由你手动确认'
  $('#clusters').hidden=mode==='board'
@@ -304,8 +304,8 @@ document.addEventListener('drop',e=>{
  else notify('请分开拖入组分文件（.vasp 或表格）和带隙文件（.dos）。')
 })
 function exportRows(){
- modal({title:'导出 CSV',html:`<p>导出当前筛选的 ${filtered.length} 个组分，包含各阶段的状态、耗时和结果。</p>
- ${mode==='board'?'':'<label class="toggle pad-top"><input id="paths" type="checkbox"><span></span>包含计算目录和结果位置</label>'}
+ modal({title:'导出 CSV',html:`<p>导出当前筛选的 ${filtered.length} 个组分，包含各阶段的状态、计算时间（小时）和结果。</p>
+ ${mode==='board'?'':'<label class="toggle pad-top"><input id="paths" type="checkbox"><span></span>包含计算目录</label>'}
  <p class="hint">文件包含科研记录，仅保存在自己的设备上。</p>`,confirm:'下载 CSV',onConfirm:()=>{
   const csv=toCSV(filtered,state.config,$('#paths')?.checked)
   const a=document.createElement('a');a.download='HEPS3-'+new Date().toISOString().slice(0,10)+'.csv'

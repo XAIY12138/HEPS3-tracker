@@ -1,12 +1,10 @@
 
-import {escapeHTML as h,nextStage,formatDuration} from './model.js?v=3'
-import {stageGap} from './gaps.js?v=3'
-import {icon} from './icons.js?v=3'
-import {$,chemistry,fractions,options} from './views.js?v=3'
+import {escapeHTML as h,nextStage,formatDuration,durationHours,activeClusters} from './model.js?v=4'
+import {stageGap} from './gaps.js?v=4'
+import {stageTiming} from './timings.js?v=4'
+import {icon} from './icons.js?v=4'
+import {$,chemistry,fractions,options} from './views.js?v=4'
 
-const numberFields=['cores','nodes','gapEv','durationSeconds','energyHa']
-const dates=['submittedAt','startedAt','endedAt']
-const localDate=s=>s?.replace(/(Z|[+-]\d\d:\d\d)$/,'').slice(0,23)??''
 export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,edit}){
  if(mode==='board'){
    modal({title:'组分 '+row.id,html:`<p class="formula">${chemistry(row,c)}</p><p class="hint">${fractions(row,c)}</p>`+
@@ -22,7 +20,7 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
  const local=mode==='local'
  const name=()=>local?$('#editorActor').value.trim():actor
  const when=v=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):''
- let key=selected, dirty=false, reveal=false, token=0
+ let key=selected, token=0
  const fields=()=>$('#stageFields')
  const dialog=$('#dialog')
  modal({title:'组分 '+row.id,style:'sheet',html:`<div class="row-between"><span class="formula">${chemistry(row,c)}</span><small>${c.metalSites} 个金属位点</small></div>
@@ -30,31 +28,41 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
  ${!edit?'<p class="form-note">当前数据只读。请连接可写的私有仓库或打开本机私有数据后编辑。</p>':''}
  ${local?`<label class="flex signer">我的署名<input id="editorActor" maxlength="40" autocomplete="off" value="${h(actor)}" placeholder="认领前填写，留空记为本机"></label>`:''}
  <div class="tabs"></div><div id="stageFields"></div>
- <hr class="line"><label class="field">组分备注<textarea id="rowNotes" rows="2" ${edit?'':'readonly'}>${h(row.notes)}</textarea></label>
  <button class="link pad-top" id="history">${icon('clock')} 查看修改历史</button><div id="historyList"></div>`,
  buttons:edit?'':'<button class="btn" data-close>关闭</button>',confirm:edit?'保存记录':'',onConfirm:async()=>{
-  if(!dirty){dialog.close();return}
   collect()
-  if(row.notes!==undefined||$('#rowNotes').value)draft.notes=$('#rowNotes').value
-  draft.updatedAt=new Date().toISOString()
   const changed=c.stages.filter(s=>JSON.stringify(row.stages[s.key])!==JSON.stringify(draft.stages[s.key]))
+  if(!changed.length){dialog.close();return}
+  draft.updatedAt=new Date().toISOString()
   const description=changed.map(({key:k})=>k+' '+draft.stages[k].status+(draft.stages[k].cluster?' @'+draft.stages[k].cluster:'')).join(', ')
-  await save(draft,'update ['+row.id+'] '+(description||'notes'),name())
+  await save(draft,'update ['+row.id+'] '+description,name())
  }})
- $('#rowNotes').oninput=()=>{dirty=true}
  function collect(){
   if(!edit)return
-  const s=draft.stages[key]
+  if($('#stageTiming').dataset.reading==='true')throw Error('正在读取计算时间，请稍后再操作。')
+  const s={...draft.stages[key]}
   for(const el of fields().querySelectorAll('[data-field]')){
-   if(!el.reportValidity())throw Error('请检查输入的数值和时间。')
+   if(!el.reportValidity())throw Error('请检查输入内容。')
    const name=el.dataset.field
+   if(name==='durationHours'){
+     if(el.dataset.importedHours===el.value)s.durationSeconds=Number(el.dataset.seconds)
+     else if(el.value!==el.dataset.original){
+       const seconds=el.valueAsNumber*3600
+       if(el.value!==''&&(!Number.isFinite(seconds)||seconds>Number.MAX_SAFE_INTEGER))throw Error('请检查计算时间。')
+       s.durationSeconds=el.value===''?null:Math.round(seconds*1000)/1000
+     }
+     continue
+   }
    if(el.value===el.dataset.original)continue
-   if(numberFields.includes(name))s[name]=el.value===''?null:Number(el.value)
-   else if(dates.includes(name))s[name]=el.value||null
+   if(name==='gapEv')s[name]=el.value===''?null:Number(el.value)
+   else if(name==='path'){
+     if(/[\r\n]/.test(el.value.trim()))throw Error('计算目录只能填写一行。')
+     s.path=el.value.trim()
+   }
    else s[name]=name==='owner'?el.value.trim():el.value
   }
   if(s.status==='claimed'&&!s.owner)throw Error('请填写负责人，或将状态改为未开始以释放认领。')
-  if(s.startedAt&&s.endedAt&&Date.parse(s.endedAt)<Date.parse(s.startedAt))throw Error('结束时间早于开始时间，请核对。')
+  draft.stages[key]=s
  }
  function draw(){
   const current=++token
@@ -65,9 +73,7 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
   const original=row.stages[key]
   const allowClaim=c.statuses.some(x=>x.key==='claimed')&&original.status==='todo'&&!original.owner
   const mayRelease=original.status==='claimed'
-  const pathField=(id,label)=>`<div class="full field"><div class="row-between"><span>${label}</span>${id==='path'?'<button class="link" id="showPath">'+(reveal?'隐藏路径':'显示路径')+'</button>':''}</div>
-   <div class="flex"><input aria-label="${label}" autocomplete="off" spellcheck="false" type="text" class="${reveal?'':'masked-path'}" data-field="${id}" ${edit?'':'readonly'} value="${h(s[id])}"><button class="icon" id="${id==='path'?'copyPath':'copyResult'}" aria-label="复制${label}" title="复制${label}">${icon('copy')}</button></div></div>`
-  const field=(name,label,type='text',attrs='',cl='')=>`<label class="field ${cl}">${label}<input type="${type}" data-field="${name}" ${attrs} value="${h(dates.includes(name)?localDate(s[name]):s[name])}" ${disabled}></label>`
+  const clusters=activeClusters(c)
   const select=(name,label,pairs)=>`<label class="field">${label}<select data-field="${name}" ${disabled}>${options(pairs,s[name]||'')}</select></label>`
   fields().innerHTML=`<div class="formgrid">
   ${stageInfo.description?'<p class="muted full">'+h(stageInfo.description)+'</p>':''}
@@ -75,33 +81,35 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
   <div class="flex"><input id="owner" data-field="owner" value="${h(s.owner)}" maxlength="40" autocomplete="off" placeholder="未分配" ${disabled}>
   ${edit&&(allowClaim||mayRelease)?'<button class="btn" id="claim"></button>':''}</div><p class="hint" id="ownerHelp"></p></div>
   ${select('status','计算状态 · 手动确认',c.statuses.filter(x=>x.key!=='claimed'||allowClaim||mayRelease).map(x=>[x.key,x.label]))}
-  ${select('cluster','计算集群',[['','未指定集群'],...c.clusters.map(k=>[k.id,k.name])])}
-  ${pathField('path','计算目录')}
-  ${pathField('resultPath','结果位置')}
+  ${select('cluster','计算集群',[['','待指定'],...clusters.map(k=>[k.id,k.short||k.name])])}
+  <div class="full field"><div class="row-between"><label for="calcPath">计算目录</label>
+   <button type="button" class="link" id="showPath" aria-controls="calcPath"></button></div>
+   <div class="flex"><button type="button" class="path-cover" id="pathCover">路径已隐藏，点击显示</button>
+   <textarea id="calcPath" data-field="path" rows="2" autocomplete="off" spellcheck="false" placeholder="填写计算目录" ${edit?'':'readonly'} hidden></textarea>
+   <button type="button" class="icon" id="copyPath" aria-label="复制计算目录" title="复制计算目录">${icon('copy')}</button></div></div>
+  ${edit?'<div class="full" id="stageTiming"></div>':''}
+  <label class="field">计算时间（小时）<input type="number" data-field="durationHours" min="0" step="any" value="${h(durationHours(s.durationSeconds))}" placeholder="拖入 .out 或手动填写" ${disabled}></label>
+  <label class="field">磁矩情况<input type="text" data-field="magneticMoment" autocomplete="off" value="${h(s.magneticMoment)}" placeholder="如 AFM，净磁矩 0 μB" ${disabled}></label>
   ${edit?'<div class="full" id="stageGap"></div>':''}
-  ${field('gapEv','带隙（eV）','number','min="0" step="any"')}
-  ${field('energyHa','总能量（Ha）','number','step="any"')}
-  ${field('startedAt','开始时间','datetime-local','step="0.001"','stamp')}
-  ${field('endedAt','结束时间','datetime-local','step="0.001"','stamp')}
-  ${field('durationSeconds','持续时间（秒）','number','min="0" step="any"')}
-  <div class="field">换算耗时<strong id="duration" class="form-note" style="margin:0">${formatDuration(s.durationSeconds)}</strong></div>
-  ${field('submittedAt','提交时间','datetime-local','step="0.001"','stamp')}
-  ${field('jobId','作业号')}
-  ${field('cores','核数','number','min="1" step="1"')}
-  ${field('nodes','节点数','number','min="1" step="1"')}
-  <label class="full field">阶段备注<textarea data-field="notes" rows="2" ${disabled}>${h(s.notes)}</textarea></label></div>`
+  <label class="field full">带隙（eV）<input type="number" data-field="gapEv" min="0" step="any" value="${h(s.gapEv)}" ${disabled}></label></div>`
+  const path=$('#calcPath'),cover=$('#pathCover'),toggle=$('#showPath'),copy=$('#copyPath')
+  path.value=s.path??''
   for(const el of fields().querySelectorAll('[data-field]'))el.dataset.original=el.value
   const get=name=>fields().querySelector('[data-field="'+name+'"]')
-  $('#showPath').onclick=e=>{
-    reveal=!reveal
-    for(const field of ['path','resultPath'])get(field).classList.toggle('masked-path',!reveal)
-    e.target.textContent=reveal?'隐藏路径':'显示路径'
+  function showPath(visible){
+    path.hidden=!visible
+    cover.hidden=visible
+    toggle.textContent=visible?'隐藏路径':'显示路径'
+    toggle.setAttribute('aria-expanded',String(visible))
   }
-  for(const [id,fieldName] of [['#copyPath','path'],['#copyResult','resultPath']])$(id).onclick=async()=>{
+  showPath(!path.value)
+  toggle.onclick=cover.onclick=()=>showPath(path.hidden)
+  path.oninput=()=>{copy.innerHTML=icon('copy')}
+  copy.onclick=async()=>{
    try{
-    if(!get(fieldName).value)throw Error('尚未填写路径。')
-    await navigator.clipboard.writeText(get(fieldName).value)
-    if(current===token&&$(id))$(id).innerHTML=icon('check')
+    if(!path.value)throw Error('尚未填写路径。')
+    await navigator.clipboard.writeText(path.value)
+    if(current===token)copy.innerHTML=icon('check')
    }catch{report('路径为空或剪贴板不可用，请先显示路径再复制。')}
   }
   if(!edit)return
@@ -118,28 +126,21 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
     claim.onclick=()=>{
       if(!release&&!name()){report('请先填写你的署名。');$('#editorActor')?.focus();return}
       owner.value=release?'':name();status.value=release?'todo':'claimed'
-      dirty=true;report('');assignment()
+      report('');assignment()
     }
   }
   if(local)$('#editorActor').oninput=assignment
   assignment()
-  const display=()=>{$('#duration').textContent=formatDuration(get('durationSeconds').value===''?null:Number(get('durationSeconds').value))}
   fields().oninput=e=>{
-    if(!e.target.dataset.field)return
-    dirty=true
     if(['owner','status'].includes(e.target.dataset.field))assignment()
-    if(['startedAt','endedAt'].includes(e.target.dataset.field)){
-      const delta=get('endedAt').valueAsNumber-get('startedAt').valueAsNumber
-      if(Number.isFinite(delta)&&delta>=0)get('durationSeconds').value=delta/1000
-    }
-    display()
   }
+  stageTiming($('#stageTiming'),row.id,stageInfo,get('durationHours'))
   stageGap($('#stageGap'),row.id,stageInfo,get('gapEv'))
  }
  draw()
  $('.tabs').onclick=e=>{
    const el=e.target.closest('[data-tab]');if(!el||el.dataset.tab===key)return
-   try{collect();key=el.dataset.tab;reveal=false;draw();report('')}catch(e){report(e.message)}
+   try{collect();key=el.dataset.tab;draw();report('')}catch(e){report(e.message)}
  }
  $('#history').onclick=async()=>{
    const list=$('#historyList')

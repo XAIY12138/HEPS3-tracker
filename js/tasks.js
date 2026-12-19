@@ -1,9 +1,9 @@
-import {validateData,escapeHTML as h} from './model.js?v=3'
-import {$,options,chemistry} from './views.js?v=3'
-import {icon} from './icons.js?v=3'
+import {validateData,activeClusters,clusterName,escapeHTML as h} from './model.js?v=4'
+import {$,options,chemistry} from './views.js?v=4'
+import {icon} from './icons.js?v=4'
 
-const labels={status:'状态',owner:'负责人',cluster:'集群',jobId:'作业号',path:'计算目录',resultPath:'结果位置',submittedAt:'提交时间',startedAt:'开始时间',endedAt:'结束时间',durationSeconds:'耗时',cores:'核数',nodes:'节点数',gapEv:'带隙',energyHa:'总能量',notes:'备注'}
-export function newTask(config,rows,{id,counts,owner='',cluster='',path='',resultPath='',notes=''}){
+const labels={status:'状态',owner:'负责人',cluster:'集群',jobId:'作业号',path:'计算目录',resultPath:'结果位置',submittedAt:'提交时间',startedAt:'开始时间',endedAt:'结束时间',durationSeconds:'计算时间',cores:'核数',nodes:'节点数',gapEv:'带隙',magneticMoment:'磁矩情况',energyHa:'总能量',notes:'备注'}
+export function newTask(config,rows,{id,counts,owner='',cluster='',path=''}){
  id=id.trim().replace(/^(\d+)[pP](\d+)$/,'$1.$2')
  if(rows.some(r=>r.id===id))throw Error('已有编号 '+id+'，请核对后使用其他编号。')
  const stages=Object.fromEntries(config.stages.map(({key})=>[key,{status:'todo'}]))
@@ -11,8 +11,7 @@ export function newTask(config,rows,{id,counts,owner='',cluster='',path='',resul
  if(owner.trim())Object.assign(first,{status:'claimed',owner:owner.trim()})
  if(cluster)first.cluster=cluster
  if(path)first.path=path
- if(resultPath)first.resultPath=resultPath
- const row={id,counts,stages,notes}
+ const row={id,counts,stages}
  validateData(config,{version:1,compositions:[row]})
  return row
 }
@@ -51,7 +50,7 @@ export function audit(config,base,next,actor,at=new Date().toISOString()){
 export function addTask({config:c,rows,actor,local,modal,save,seed}){
  const first=c.stages[0],last=c.elements.at(-1)
  const canClaim=c.statuses.some(s=>s.key==='claimed')
- const clusterChoices=[['','暂不指定'],...c.clusters.map(o=>[o.id,o.name])]
+ const clusterChoices=[['','暂不指定'],...activeClusters(c).map(o=>[o.id,o.short||o.name])]
  modal({title:'添加任务',style:'task',html:`
  ${seed?'<div class="saved">'+icon('check')+' 已添加 '+h(seed.id)+'，已沿用上次的元素数量。</div>':''}
  <div class="formgrid">
@@ -65,10 +64,7 @@ export function addTask({config:c,rows,actor,local,modal,save,seed}){
  <label class="field">${h(first.label)} · 集群<select id="taskCluster">${options(clusterChoices,'')}</select></label>
  <label class="field">记录人<input id="taskActor" maxlength="40" value="${h(actor)}" placeholder="可选，留空记为本机" ${local?'':'readonly'}></label>
  ${canClaim?`<label class="flex full"><input type="checkbox" id="take"> 我来认领第一阶段 · ${h(first.label)}</label>`:''}
- <details class="full task-locations"><summary>${icon('folder',15)} 第一阶段的保存位置（可选）</summary>
- <label class="field pad-top">计算目录<input type="text" id="taskPath" autocomplete="off" spellcheck="false" placeholder="任务所在的工作目录"></label>
- <label class="field pad-top">结果位置<input type="text" id="taskResult" autocomplete="off" spellcheck="false" placeholder="结果文件或归档目录"></label></details>
- <label class="field full">备注（可选）<textarea id="taskNotes" rows="2" placeholder="例如结构来源或交接事项"></textarea></label></div>
+ <label class="field full">第一阶段计算目录（可选）<input type="text" id="taskPath" autocomplete="off" spellcheck="false" placeholder="任务所在的工作目录"></label></div>
  <p class="hint">每个编号对应一个组分，自动建立 ${c.stages.length} 个阶段。这里只登记任务，不提交计算。</p>`,
  buttons:'<label class="flex keep"><input type="checkbox" id="more" '+(seed?'checked':'')+'> 连续添加</label><button class="btn" data-close>取消</button>',
  confirm:'添加任务',onConfirm:async()=>{
@@ -76,7 +72,7 @@ export function addTask({config:c,rows,actor,local,modal,save,seed}){
    if(take&&!name)throw Error('请先填入你的署名，再认领第一阶段。')
    if(inputs.some(el=>!el.checkValidity()))throw Error('请填写非负整数，空白按 0 计算。')
    const row=newTask(c,rows,{id:$('#taskId').value,counts:counts(),owner:take?name:'',cluster:$('#taskCluster').value,
-     path:$('#taskPath').value,resultPath:$('#taskResult').value,notes:$('#taskNotes').value})
+     path:$('#taskPath').value})
    await save(row,name,$('#more').checked)
  }})
  const inputs=Array.from(document.querySelectorAll('[data-metal]'))
@@ -103,10 +99,10 @@ export function addTask({config:c,rows,actor,local,modal,save,seed}){
 }
 
 export function locations(row,c,modal,report){
- modal({title:row.id+' · 保存位置',html:c.stages.map(({key,label})=>{
-   const s=row.stages[key],cluster=c.clusters.find(k=>k.id===s.cluster)
-   return `<section class="locations"><h3>${h(label)}</h3><p class="muted">${h(cluster?.name||'未指定集群')} · ${h(s.owner||'未分配')}</p>
-    ${[['path','计算目录'],['resultPath','结果位置']].map(([k,text])=>`<div class="place"><span>${text}</span><code>${h(s[k]||'未填写')}</code><button class="icon" aria-label="复制${text}" data-copy ${s[k]?'':'disabled'}>${icon('copy')}</button></div>`).join('')}</section>`
+ modal({title:row.id+' · 计算目录',html:c.stages.map(({key,label})=>{
+   const s=row.stages[key]
+   return `<section class="locations"><h3>${h(label)}</h3><p class="muted">${h(clusterName(c,s.cluster)||'未指定集群')} · ${h(s.owner||'未分配')}</p>
+    <div class="place"><span>计算目录</span><code>${h(s.path||'未填写')}</code><button class="icon" aria-label="复制计算目录" data-copy ${s.path?'':'disabled'}>${icon('copy')}</button></div></section>`
  }).join(''),buttons:'<button class="btn" data-close>关闭</button>'})
  for(const button of document.querySelectorAll('[data-copy]'))button.onclick=async()=>{
    try{await navigator.clipboard.writeText(button.previousElementSibling.textContent);button.innerHTML=icon('check')}

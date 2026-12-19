@@ -1,7 +1,7 @@
-import {readDos,dosId,applyGaps} from './dos.js?v=3'
-import {escapeHTML as h} from './model.js?v=3'
-import {icon} from './icons.js?v=3'
-import {$,options} from './views.js?v=3'
+import {readDos,dosId,applyGaps} from './dos.js?v=4'
+import {escapeHTML as h} from './model.js?v=4'
+import {icon} from './icons.js?v=4'
+import {$,options} from './views.js?v=4'
 
 const round=v=>Number(v.toFixed(3))
 function chooser(container,multiple,read){
@@ -13,7 +13,7 @@ function chooser(container,multiple,read){
  const box=container.firstElementChild,input=box.querySelector('input')
  box.querySelector('button').onclick=()=>input.click()
  input.onchange=()=>{read([...input.files]);input.value=''}
- const zone=container.closest('.modal-body')
+ const zone=multiple?container.closest('.modal-body'):box
  zone.ondragover=e=>{
    if(!e.dataTransfer.types.includes('Files'))return
    e.preventDefault();box.classList.add('drag')
@@ -22,7 +22,7 @@ function chooser(container,multiple,read){
  zone.ondrop=e=>{
    if(!e.dataTransfer.types.includes('Files'))return
    e.preventDefault();box.classList.remove('drag')
-   if(!zone.inert)read([...e.dataTransfer.files])
+   if(!zone.closest('[inert]'))read([...e.dataTransfer.files])
  }
 }
 

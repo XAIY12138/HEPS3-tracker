@@ -37,7 +37,7 @@ export function validateData(config,data,{publicView=false}={}){
       const field=id+' · '+k
       check(simple(s)&&allowed.includes(s.status),field+' 的状态未配置。')
       check(s.cluster==null||s.cluster===''||clusters.some(x=>x.id===s.cluster),field+' 的集群未配置。')
-      for(const key of ['jobId','path','resultPath','notes'])check(s[key]==null||typeof s[key]==='string',field+' '+key+' 应为文本。')
+      for(const key of ['jobId','path','resultPath','notes','magneticMoment'])check(s[key]==null||typeof s[key]==='string',field+' '+key+' 应为文本。')
       for(const key of ['owner','updatedBy'])check(s[key]===undefined||person(s[key]),field+' 姓名最多 40 字，请去掉首尾空格和控制符。')
       check(s.updatedAt==null||utc(s.updatedAt),field+' 修改时间格式无效。')
       check(publicView||s.status!=='claimed'||s.owner,field+' 认领时请填写负责人。')
@@ -102,11 +102,17 @@ export function nextStage(row,config){
 export function gap(row,config){
   return row.stages.hse_dos?.gapEv ?? config.stages.map(s=>row.stages[s.key].gapEv).filter(v=>v!=null).at(-1) ?? null
 }
+export const activeClusters=config=>config.clusters.filter(x=>x.state!=='archived'&&!/^示例集群 [AB]$/.test(x.name))
+export const clusterName=(config,id)=>id?(activeClusters(config).find(x=>x.id===id)?.name||'待指定'):''
+export function durationHours(seconds){
+  if(!Number.isFinite(seconds))return null
+  const hours=seconds/3600
+  return Number(hours.toFixed(hours>0&&hours<0.000001?10:6))
+}
 export function formatDuration(seconds){
-  if(seconds==null||!Number.isFinite(seconds))return '—'
-  const ms=Math.round(seconds*1000)
-  const h=Math.floor(ms/3600000),m=Math.floor(ms/60000)%60,s=ms%60000/1000
-  return [h?h+' 小时':'',m?m+' 分':'',s||(!h&&!m)?s+' 秒':''].filter(Boolean).join(' ')
+  const hours=durationHours(seconds)
+  if(hours==null)return '—'
+  return (hours>0&&hours<0.01?hours:hours.toFixed(2))+' 小时'
 }
 export function formula(row,config){
   return config.elements.filter(el=>row.counts[el]>0).map(el=>el+row.counts[el]).join('')+'(PS3)'+config.metalSites
@@ -121,7 +127,7 @@ export function parseCSV(source,config,existing){
     const [id,...numbers]=fields(line)
     if(ids.has(id)){duplicates.push(id);continue}
     check(idPattern.test(id)&&numbers.length===els.length&&numbers.every(x=>/^\d+$/.test(x)), '第 '+(i+2)+' 行的编号、列数或数量不正确。')
-    const row={id,counts:Object.fromEntries(els.map((e,j)=>[e,Number(numbers[j])])),stages:Object.fromEntries(config.stages.map(s=>[s.key,{status:'todo'}])),notes:'',updatedAt:new Date().toISOString()}
+    const row={id,counts:Object.fromEntries(els.map((e,j)=>[e,Number(numbers[j])])),stages:Object.fromEntries(config.stages.map(s=>[s.key,{status:'todo'}])),updatedAt:new Date().toISOString()}
     additions.push(row);ids.add(id)
   }
   validateData(config,{version:1,compositions:additions})
@@ -133,8 +139,9 @@ function cell(value){
   return '"'+v.replaceAll('"','""')+'"'
 }
 export function toCSV(rows,config,includePath=false){
-  const keys=['status','owner','cluster','jobId',...(includePath?['path','resultPath']:[]),'submittedAt','startedAt','endedAt','durationSeconds','cores','nodes','energyHa','gapEv','updatedAt','updatedBy','notes']
-  const header=['id',...config.elements,'formula','overall','gapEv','updatedAt','updatedBy','notes',...config.stages.flatMap(s=>keys.map(k=>s.key+'.'+k))]
-  const values=rows.map(row=>[row.id,...config.elements.map(el=>row.counts[el]??0),formula(row,config),overall(row),gap(row,config),row.updatedAt,row.updatedBy,row.notes,...config.stages.flatMap(s=>keys.map(k=>row.stages[s.key][k]))])
+  const keys=['status','owner','cluster',...(includePath?['path']:[]),'durationHours','gapEv','magneticMoment','updatedAt','updatedBy']
+  const header=['id',...config.elements,'formula','overall','gapEv','updatedAt','updatedBy',...config.stages.flatMap(s=>keys.map(k=>s.key+'.'+k))]
+  const stageCells=s=>keys.map(k=>k==='durationHours'?durationHours(s.durationSeconds):k==='cluster'?clusterName(config,s.cluster):s[k])
+  const values=rows.map(row=>[row.id,...config.elements.map(el=>row.counts[el]??0),formula(row,config),overall(row),gap(row,config),row.updatedAt,row.updatedBy,...config.stages.flatMap(s=>stageCells(row.stages[s.key]))])
   return '\uFEFF'+[header,...values].map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n'
 }

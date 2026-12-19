@@ -1,6 +1,6 @@
 
-import {escapeHTML as h,overall,nextStage,gap,formatDuration} from './model.js?v=3'
-import {icon} from './icons.js?v=3'
+import {escapeHTML as h,overall,nextStage,gap,formatDuration,activeClusters,clusterName} from './model.js?v=4'
+import {icon} from './icons.js?v=4'
 export const $=s=>document.querySelector(s)
 export const options=(choices,chosen)=>choices.map(([v,label])=>`<option value="${h(v)}" ${chosen===v?'selected':''}>${h(label)}</option>`).join('')
 const stats=[['done','已完成','#10947f'],['running','进行中','#4486e3'],['claimed','已认领','#8874ca'],['todo','待计算','#c3cfd9'],['failed','需处理','#e47762']]
@@ -8,9 +8,7 @@ const pct=(value,n)=>n?Math.round(value/n*100):0
 const pad=n=>String(n).padStart(2,'0')
 function elapsed(s){
  if(s==null)return ''
- const rounded=Math.floor(s)
- const stamp=[Math.floor(rounded/3600),Math.floor(rounded/60)%60,rounded%60].map(pad).join(':')
- return `<small class="elapsed" title="${formatDuration(s)}">${icon('clock',12)} ${stamp}</small>`
+ return `<small class="elapsed">${icon('clock',12)} ${h(formatDuration(s))}</small>`
 }
 function dateText(v){if(!v)return '—';const d=new Date(v);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
 export const chemistry=(row,cfg)=>cfg.elements.filter(e=>row.counts[e]).map(e=>e+'<sub>'+row.counts[e]+'</sub>').join('')+'(PS<sub>3</sub>)<sub>'+cfg.metalSites+'</sub>'
@@ -45,19 +43,23 @@ export function filterOptions(c,f,rows=[],mode){
  const build=(name,caption,opts)=>`<select data-filter="${name}" aria-label="${caption}">${options([['',caption],...opts],f[name])}</select>`
  return build('stage','全部阶段',c.stages.map(x=>[x.key,x.label]))+
    build('status','全部状态',c.statuses.map(x=>[x.key,x.label]))+
-   (mode==='board'?'':build('cluster','全部集群',[['~','未指定集群'],...c.clusters.map(x=>[x.id,x.name])])+
+   (mode==='board'?'':build('cluster','全部集群',[['~','未指定集群'],...activeClusters(c).map(x=>[x.id,x.short||x.name])])+
    build('owner','全部负责人',[['~','未分配'],...[...owners].sort().map(x=>['user:'+x,x])]))+
    build('element','全部元素',c.elements.map(e=>[e,e]))+
    '<button id="reset" class="link">重置筛选</button>'
 }
 export function selectedRows(rows,c,f){
  const q=f.query.toLowerCase().trim()
+ const clusters=new Map(activeClusters(c).map(k=>[k.id,k]))
+ const matchesStage=s=>[s.owner,s.path,s.magneticMoment,clusterName(c,s.cluster),clusters.get(s.cluster)?.short]
+   .some(v=>String(v??'').toLowerCase().includes(q))
  const output=rows.filter(r=>{
-   if(q&&!r.id.includes(q.replace(/^(\d+)p(\d+)$/,'$1.$2'))&&!c.elements.filter(x=>r.counts[x]).join(' ').toLowerCase().includes(q)&&!Object.values(r.stages).some(s=>[s.owner,s.jobId,s.path,s.resultPath].some(v=>v?.toLowerCase().includes(q))))return false
+   if(q&&!r.id.includes(q.replace(/^(\d+)p(\d+)$/,'$1.$2'))&&!c.elements.filter(x=>r.counts[x]).join(' ').toLowerCase().includes(q)&&!Object.values(r.stages).some(matchesStage))return false
    if(f.unfinished&&overall(r)==='done'||f.element&&!r.counts[f.element])return false
    return c.stages.some(({key})=>{
      const s=r.stages[key]
-     return (!f.stage||f.stage===key)&&(!f.status||f.status===s.status)&&(!f.cluster||(s.cluster||'~')===f.cluster)&&(!f.owner||f.owner===(s.owner?'user:'+s.owner:'~'))
+     const cluster=clusters.has(s.cluster)?s.cluster:'~'
+     return (!f.stage||f.stage===key)&&(!f.status||f.status===s.status)&&(!f.cluster||cluster===f.cluster)&&(!f.owner||f.owner===(s.owner?'user:'+s.owner:'~'))
    })
  })
  const value=r=>{
@@ -85,14 +87,15 @@ export function renderTable(c,rows,f,axis,mode,writable=false){
  <td><button class="row-id" data-id="${r.id}">${r.id}</button></td>
  <td title="${fractions(r,c)}"><span class="formula">${chemistry(r,c)}</span><small>${axis} 摩尔分数 ${((r.counts[axis]||0)/c.metalSites).toFixed(3)}</small></td>
  ${c.stages.map(({key,label})=>{
-    const s=r.stages[key],status=c.statuses.find(t=>t.key===s.status),cluster=c.clusters.find(t=>t.id===s.cluster)
+    const s=r.stages[key],status=c.statuses.find(t=>t.key===s.status),node=clusterName(c,s.cluster)
     const quick=writable&&s.status==='claimed'
     const tip=quick?' · 右键标记为已完成':''
-    return `<td data-id="${r.id}" data-stage="${key}"><button class="pill" data-id="${r.id}" data-stage="${key}" ${quick?'aria-haspopup="dialog" aria-keyshortcuts="Shift+F10"':''} title="${h(label)} · ${h(cluster?.name||'未指定集群')} · ${formatDuration(s.durationSeconds)}${tip}" style="--tone:${status.color||'#64748b'}">${s.status==='done'?icon('check',13):'<i class="dot"></i>'}${h(status.label)}${cluster?'<em>'+h(cluster.short||cluster.id)+'</em>':''}</button>${byline(s.owner)}${elapsed(s.durationSeconds)}</td>`
+    const nodeLine=node?'<small class="node-name">'+h(node)+'</small>':''
+    return `<td data-id="${r.id}" data-stage="${key}"><button class="pill" data-id="${r.id}" data-stage="${key}" ${quick?'aria-haspopup="dialog" aria-keyshortcuts="Shift+F10"':''} title="${h(label)} · ${h(node||'未指定集群')} · ${h(formatDuration(s.durationSeconds))}${tip}" style="--tone:${status.color||'#64748b'}">${s.status==='done'?icon('check',13):'<i class="dot"></i>'}${h(status.label)}</button>${byline(s.owner)}${nodeLine}${elapsed(s.durationSeconds)}</td>`
  }).join('')}
  <td>${gap(r,c)!=null?'<span class="gapval">'+gap(r,c)+'</span>':'<span class="dash">—</span>'}</td>
  ${mode==='board'?'':`<td class="muted" title="${h(r.updatedAt)}">${dateText(r.updatedAt)}${byline(r.updatedBy)}</td>`}
- <td class="muted"><div class="row-actions">${['github','local'].includes(mode)?`<button class="link" data-locations="${r.id}" title="查看计算目录与结果位置">${icon('folder',16)}位置</button>`:icon('right',16)}
+ <td class="muted"><div class="row-actions">${['github','local'].includes(mode)?`<button class="link" data-locations="${r.id}" title="查看计算目录">${icon('folder',16)}位置</button>`:icon('right',16)}
  ${writable?`<button class="link remove" data-remove="${r.id}" aria-label="删除组分 ${r.id}">${icon('trash',15)}删除</button>`:''}</div></td></tr>`).join('')}</tbody></table>${rows.length?'':'<div class="empty">没有匹配的组分。<button class="link" id="clearFilters">清空筛选</button></div>'}`
  $('#count').textContent=rows.length
 }
@@ -116,11 +119,12 @@ export function renderAnalysis(c,rows,axis){
  }
  $('#chart').innerHTML=`<div class="row-between"><h2>HSE 带隙分布</h2><select id="axis" aria-label="横轴元素">${options(c.elements.map(e=>[e,e+' 摩尔分数']),axis)}</select></div>${plot||'<div class="empty">当前筛选结果暂无带隙数据</div>'}`
  const stages=rows.flatMap(r=>Object.values(r.stages))
- const clusters=[...c.clusters,{id:'',name:'未指定集群',color:'#91a0b0'}]
+ const active=activeClusters(c),ids=new Set(active.map(k=>k.id))
+ const clusters=[...active,{id:'',name:'未指定集群',color:'#91a0b0'}]
  $('#clusters').innerHTML=`<div class="row-between"><h2>集群统计</h2><small>按阶段计数</small></div>
  <div class="table-clip"><table><thead><tr><th>计算集群</th><th>运行中</th><th>排队</th><th>已完成</th><th>需处理</th></tr></thead>
  <tbody>${clusters.map(k=>{
-    const list=stages.filter(s=>(s.cluster||'')===k.id),count=keys=>list.filter(x=>keys.includes(x.status)).length
+    const list=stages.filter(s=>k.id?s.cluster===k.id:!ids.has(s.cluster)),count=keys=>list.filter(x=>keys.includes(x.status)).length
     return `<tr><td><i class="dot" style="--tone:${k.color||'#64748b'}"></i>${h(k.name)}</td>${[['running'],['queued'],['done'],['failed','rerun']].map(keys=>'<td>'+count(keys)+'</td>').join('')}</tr>`
  }).join('')}</tbody></table></div><p class="hint">按当前筛选出的组分统计，未指定的阶段单列。</p>`
 }

@@ -1,4 +1,4 @@
-import { validateData, inheritsCellClaim } from './model.js?v=3';
+import { validateData, inheritsCellClaim } from './model.js?v=4';
 
 const CONFIG = 'data/config.json';
 const DATA = 'data/compositions.json';
