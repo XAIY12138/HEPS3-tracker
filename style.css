@@ -75,7 +75,8 @@ td{font-size:13px}.data-row{cursor:pointer}.data-row:hover,.data-row:focus-withi
 .gapval{font-size:15px;font-weight:650}.dash{color:var(--soft)}
 .pill{background:color-mix(in srgb,var(--tone) 10%,var(--paper));color:color-mix(in srgb,var(--tone) 92%,var(--ink));font-weight:550;font-size:12px;min-height:26px;padding:4px 10px;border-radius:7px;gap:6px}
 .pill .dot{width:6px;height:6px}.pill .svg{stroke-width:2.5}.pill:hover{outline:1px solid var(--tone)}
-.pill em{font-style:normal;border-left:1px solid color-mix(in srgb,var(--tone) 30%,transparent);padding-left:6px}
+.node-name{display:block;margin-top:3px;font-size:12px;font-weight:600;color:#bc4219;overflow-wrap:anywhere}
+[data-theme=dark] .node-name{color:#ff9b6e}
 [data-theme=dark] .pill{color:color-mix(in srgb,var(--tone) 45%,white);background:color-mix(in srgb,var(--tone) 20%,var(--paper))}
 .analysis{display:grid;grid-template-columns:1.12fr 1fr;gap:21px}
 .analysis .panel{padding:20px 24px}.chart select{height:32px;padding:3px 9px}
@@ -106,8 +107,11 @@ dialog[open]{display:flex;flex-direction:column}
 .tabs .dot{margin-right:6px}
 .import-box{padding:16px;border:1px dashed color-mix(in srgb,var(--accent) 50%,var(--edge));background:color-mix(in srgb,var(--tint) 55%,var(--paper));border-radius:12px}
 .import-box.drag{outline:2px solid var(--accent)}.import-box p{font-weight:400;font-size:12px;color:var(--muted)}
-.masked-path{-webkit-text-security:disc}
-@supports not (-webkit-text-security:disc){.masked-path{color:transparent;background:var(--wash)!important}}
+.path-cover{flex:1;min-width:0;background:var(--wash);padding:9px 10px;border:1px solid var(--edge);border-radius:8px;text-align:left;color:var(--muted);font-weight:400}
+.path-cover:hover{border-color:var(--accent);color:var(--deep)}
+#calcPath{flex:1;line-height:1.45;overflow-wrap:anywhere;font-family:var(--mono)}
+#stageTiming [role=status]{overflow-wrap:anywhere}
+#stageTiming select{width:100%;margin-top:6px}
 .row-actions{display:flex;gap:15px;align-items:center;justify-content:flex-end}
 .row-actions .link{padding-block:5px}
 .row-actions .remove{color:var(--neg)}
