@@ -1,0 +1,101 @@
+export const escapeHTML = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const keyPattern=/^[a-zA-Z][\w-]*$/
+const idPattern=/^\d+(?:\.\d+)?$/
+const simple=o=>!!o && typeof o==='object' && !Array.isArray(o)
+function check(ok,msg){if(!ok) throw new Error(msg)}
+const unique=a=>new Set(a).size===a.length
+const named=k=>keyPattern.test(k)&&!Object.hasOwn(Object.prototype,k)&&!['prototype','__proto__'].includes(k)
+const nonempty=x=>typeof x==='string' && !!x.trim()
+const person=value=>typeof value==='string'&&[...value].length<=40&&!/[\x00-\x1f\x7f]/.test(value)&&value===value.trim()
+const utc=value=>nonempty(value)&&/(?:Z|\+00:00)$/.test(value)&&Number.isFinite(Date.parse(value))
+const eventId=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
+export function validateData(config,data,{publicView=false}={}){
+  check(config?.version===1 && data?.version===1 && Array.isArray(data.compositions),'数据格式或版本不匹配。')
+  const {metalSites,elements,stages,statuses,clusters}=config
+  check(Number.isSafeInteger(metalSites)&&metalSites>0,'金属位点总数应为正整数。')
+  check(Array.isArray(elements)&&elements.length&&unique(elements)&&elements.every(k=>typeof k==='string'&&/^[A-Z][a-z]?$/.test(k)&&!['P','S'].includes(k)),'请核对金属元素列表。')
+  for(const [list,field,title] of [[stages,'key','阶段'],[statuses,'key','状态'],[clusters,'id','集群']]){
+    check(Array.isArray(list)&&list.every(x=>simple(x)&&nonempty(x[field])&&named(x[field])&&nonempty(field==='id'?x.name:x.label))&&unique(list.map(x=>x[field])),title+'配置有误，名称与编号不能为空，编号不能重复。')
+    check(list.every(x=>x.color===undefined||typeof x.color==='string'&&/^#[0-9a-f]{6}$/i.test(x.color)),title+'颜色须为六位十六进制。')
+  }
+  const keys=stages.map(x=>x.key), allowed=statuses.map(x=>x.key)
+  check(keys.length && allowed.includes('todo') && allowed.includes('done'),'至少需要一个阶段和 todo、done 状态。')
+  const seen=new Set()
+  for(const row of data.compositions){
+    check(simple(row)&&typeof row.id==='string'&&idPattern.test(row.id),'编号必须是数字字符串，可包含小数点。')
+    const id=row.id
+    check(!seen.has(id),'编号重复 '+id); seen.add(id)
+    check(simple(row.counts)&&Object.entries(row.counts).every(([k,v])=>elements.includes(k)&&Number.isSafeInteger(v)&&v>=0)&&Object.values(row.counts).reduce((a,b)=>a+b,0)===metalSites,id+' 的金属位点数必须合计 '+metalSites+'，且元素必须已配置。')
+    check(simple(row.stages)&&keys.every(k=>Object.hasOwn(row.stages,k))&&Object.keys(row.stages).every(k=>keys.includes(k)),id+' 的阶段与配置不符。')
+    check(row.notes==null||typeof row.notes==='string',id+' 的备注须为文字。')
+    check(row.updatedAt==null||(nonempty(row.updatedAt)&&Number.isFinite(Date.parse(row.updatedAt))),id+' 更新时间无效。')
+    check(row.updatedBy===undefined||person(row.updatedBy),id+' 修改人格式无效。')
+    if(row.history!==undefined){
+      check(Array.isArray(row.history)&&row.history.length<=50&&row.history.every(e=>simple(e)&&Object.keys(e).length===4&&nonempty(e.id)&&eventId.test(e.id)&&utc(e.at)&&person(e.actor)&&e.actor&&nonempty(e.action)&&[...e.action].length<=240)&&unique(row.history.map(e=>e.id.toLowerCase())),id+' 修改记录格式无效。')
+    }
+    for(const [k,s] of Object.entries(row.stages)){
+      const field=id+' · '+k
+      check(simple(s)&&allowed.includes(s.status),field+' 的状态未配置。')
+      check(s.cluster==null||s.cluster===''||clusters.some(x=>x.id===s.cluster),field+' 的集群未配置。')
+      for(const key of ['jobId','path','resultPath','notes'])check(s[key]==null||typeof s[key]==='string',field+' '+key+' 应为文本。')
+      for(const key of ['owner','updatedBy'])check(s[key]===undefined||person(s[key]),field+' 姓名最多 40 字，请去掉首尾空格和控制符。')
+      check(s.updatedAt==null||utc(s.updatedAt),field+' 修改时间格式无效。')
+      check(publicView||s.status!=='claimed'||s.owner,field+' 认领时请填写负责人。')
+      for(const key of ['submittedAt','startedAt','endedAt'])check(s[key]==null||(nonempty(s[key])&&Number.isFinite(Date.parse(s[key]))),field+' '+key+' 不是有效时间。')
+      for(const key of ['cores','nodes'])check(s[key]==null||(Number.isSafeInteger(s[key])&&s[key]>0),field+' '+key+' 须为正整数。')
+      for(const key of ['gapEv','durationSeconds','energyHa'])check(s[key]==null||(Number.isFinite(s[key])&&(key==='energyHa'||s[key]>=0)),field+' '+key+' 数值无效。')
+    }
+  }
+  return true
+}
+export function overall(row){
+  const values=Object.values(row.stages).map(s=>s.status)
+  if(values.every(x=>x==='done'))return 'done'
+  if(values.some(x=>['failed','rerun'].includes(x)))return 'failed'
+  if(values.some(x=>['running','queued'].includes(x)))return 'running'
+  if(Object.values(row.stages).some(s=>s.status==='claimed'||s.status==='todo'&&s.owner))return 'claimed'
+  return 'todo'
+}
+export function nextStage(row,config){
+  const current=config.stages.find(st=>row.stages[st.key].status!=='done')
+  return current && row.stages[current.key].status==='todo'&&!row.stages[current.key].owner?current:null
+}
+export function gap(row,config){
+  return row.stages.hse_dos?.gapEv ?? config.stages.map(s=>row.stages[s.key].gapEv).filter(v=>v!=null).at(-1) ?? null
+}
+export function formatDuration(seconds){
+  if(seconds==null||!Number.isFinite(seconds))return '—'
+  const ms=Math.round(seconds*1000)
+  const h=Math.floor(ms/3600000),m=Math.floor(ms/60000)%60,s=ms%60000/1000
+  return [h?h+' 小时':'',m?m+' 分':'',s||(!h&&!m)?s+' 秒':''].filter(Boolean).join(' ')
+}
+export function formula(row,config){
+  return config.elements.filter(el=>row.counts[el]>0).map(el=>el+row.counts[el]).join('')+'(PS3)'+config.metalSites
+}
+export function parseCSV(source,config,existing){
+  const lines=source.replace(/^\uFEFF/,'').split(/\r\n?|\n/).filter(s=>s.trim())
+  const fields=s=>s.split(/[,，\t]/).map(v=>v.trim().replace(/^"([^"]*)"$/,'$1').trim())
+  const [idHead,...els]=fields(lines.shift()||'')
+  check(idHead.toLowerCase()==='id'&&els.length&&unique(els)&&els.every(e=>config.elements.includes(e)),'表头应为 id 和不重复的金属元素符号。')
+  const ids=new Set(existing.map(x=>x.id)), additions=[],duplicates=[]
+  for(const [i,line] of lines.entries()){
+    const [id,...numbers]=fields(line)
+    if(ids.has(id)){duplicates.push(id);continue}
+    check(idPattern.test(id)&&numbers.length===els.length&&numbers.every(x=>/^\d+$/.test(x)), '第 '+(i+2)+' 行的编号、列数或数量不正确。')
+    const row={id,counts:Object.fromEntries(els.map((e,j)=>[e,Number(numbers[j])])),stages:Object.fromEntries(config.stages.map(s=>[s.key,{status:'todo'}])),notes:'',updatedAt:new Date().toISOString()}
+    additions.push(row);ids.add(id)
+  }
+  validateData(config,{version:1,compositions:additions})
+  return {additions,duplicates}
+}
+function cell(value){
+  let v=String(value??'')
+  if(typeof value==='string'&&/^\s*[=+@\-\t\r]/.test(v))v="'"+v
+  return '"'+v.replaceAll('"','""')+'"'
+}
+export function toCSV(rows,config,includePath=false){
+  const keys=['status','owner','cluster','jobId',...(includePath?['path','resultPath']:[]),'submittedAt','startedAt','endedAt','durationSeconds','cores','nodes','energyHa','gapEv','updatedAt','updatedBy','notes']
+  const header=['id',...config.elements,'formula','overall','gapEv','updatedAt','updatedBy','notes',...config.stages.flatMap(s=>keys.map(k=>s.key+'.'+k))]
+  const values=rows.map(row=>[row.id,...config.elements.map(el=>row.counts[el]??0),formula(row,config),overall(row),gap(row,config),row.updatedAt,row.updatedBy,row.notes,...config.stages.flatMap(s=>keys.map(k=>row.stages[s.key][k]))])
+  return '\uFEFF'+[header,...values].map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n'
+}

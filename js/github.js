@@ -1,0 +1,297 @@
+import { validateData } from './model.js';
+
+const CONFIG = 'data/config.json';
+const DATA = 'data/compositions.json';
+const isSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value);
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function encode(data) {
+  const bytes = new TextEncoder().encode(JSON.stringify(data, null, 2) + '\n');
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 16384) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+  }
+  return btoa(binary);
+}
+
+function same(a, b) {
+  if (a === b) return true;
+  if (!(isRecord(a) && isRecord(b)) && !(Array.isArray(a) && Array.isArray(b))) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(k => Object.hasOwn(b, k) && same(a[k], b[k]));
+}
+
+// 历史条目只追加。两人都可能在离线草稿中截掉了最早的一条，合并后重新截取。
+function mergeHistory(local, remote, path) {
+  const events = new Map();
+  for (const event of [...(local ?? []), ...(remote ?? [])]) {
+    if (events.has(event.id) && !same(events.get(event.id), event)) {
+      throw new Error(`${path} 存在内容不一致的同编号历史记录，未提交。请重新加载后核对。`);
+    }
+    events.set(event.id, event);
+  }
+  return [...events.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-50);
+}
+
+// 自动生成的修改人和时间不算业务编辑。新旧记录中缺省、空白的负责人均指未认领。
+function stageFields({ updatedAt, updatedBy, owner, ...fields }) {
+  return { ...fields, owner: owner || '' };
+}
+
+// 缺失键用 undefined 表示。仅一方删除时，如果另一方编辑了该项则报告冲突。
+function mergeFields(base, local, remote, path, kind) {
+  if (same(local, base)) return remote;
+  if (same(remote, base)) return local;
+  // 即使两人的认领内容逐字相同，也必须先核对负责人。
+  if (kind === 'stage') {
+    const [b, l, r] = [base, local, remote].map(stageFields);
+    if ((l.owner !== b.owner && !same(r, b)) || (r.owner !== b.owner && !same(l, b))) {
+      throw new Error(`${path} 负责人变更与另一项操作冲突，未提交。请重新加载并核对认领情况。`);
+    }
+  }
+  if (kind !== 'row' && kind !== 'stages' && same(local, remote)) return remote;
+  if ([base, local, remote].every(isRecord)) {
+    const result = [];
+    const audited = kind === 'row' || kind === 'stage' || kind === 'metadata';
+    const stamp = item => item.updatedAt ? Date.parse(item.updatedAt) : -Infinity;
+    const latest = audited && stamp(local) > stamp(remote) ? local : remote;
+    for (const key of new Set([...Object.keys(remote), ...Object.keys(local)])) {
+      const [b, l, r] = [base, local, remote].map(o => Object.hasOwn(o, key) ? o[key] : undefined);
+      let value;
+      if (audited && (key === 'updatedAt' || key === 'updatedBy')) {
+        value = latest[key];
+      } else if (kind === 'row' && key === 'history') {
+        value = mergeHistory(l, r, path);
+      } else if (kind === 'stage' && key === 'owner') {
+        value = (l || '') === (b || '') ? r : l;
+      } else {
+        const child = kind === 'stages' ? 'stage' : kind === 'row' && key === 'stages' ? 'stages' : undefined;
+        value = mergeFields(b, l, r, `${path}.${key}`, child);
+      }
+      if (value !== undefined) result.push([key, value]);
+    }
+    return Object.fromEntries(result);
+  }
+  throw new Error(`${path} 已被同时修改，未提交。请先保留本地改动，重新加载后核对。`);
+}
+
+function mergeData(base, local, remote) {
+  const index = ({ compositions, ...metadata }) =>
+    [metadata, new Map(compositions.map(row => [row.id, row]))];
+  const [[bMeta, b], [lMeta, l], [rMeta, r]] = [base, local, remote].map(index);
+  const compositions = [];
+  for (const id of new Set([...r.keys(), ...l.keys()])) {
+    if (!b.has(id) && l.has(id) && r.has(id)) {
+      throw new Error(`组分 [${id}] 已被同时新增，未提交。请重新加载并核对编号。`);
+    }
+    const row = mergeFields(b.get(id), l.get(id), r.get(id), `组分 [${id}]`, 'row');
+    if (row !== undefined) compositions.push(row);
+  }
+  return { ...mergeFields(bMeta, lMeta, rMeta, '数据文件', 'metadata'), compositions };
+}
+
+class ApiError extends Error {
+  constructor(status) {
+    const reason = {
+      401: '令牌无效或已过期。',
+      403: '权限不足或请求过于频繁，请检查令牌权限，稍后重试。',
+      404: '找不到私有仓库或数据文件，请检查仓库名、文件路径和令牌权限。',
+      409: '数据仍在变更，请重新加载后核对。',
+      422: '提交未通过，请检查分支规则和数据文件。',
+    }[status];
+    super(reason || `GitHub 请求失败（HTTP ${status}）。`);
+    this.status = status;
+  }
+}
+
+export class GitHubStore {
+  #repo;
+  #token;
+  #state;
+  #busy = false;
+  #polling = false;
+  #abort = new AbortController();
+
+  constructor(repo, token) {
+    const pattern = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}\/[a-z\d._-]{1,100}$/i;
+    if (typeof repo !== 'string' || !pattern.test(repo) || /\/(?:\.|\.\.)$|\.git$/i.test(repo)) {
+      throw new Error('仓库名须为 owner/repo 格式。');
+    }
+    if (typeof token !== 'string' || !/^[!-~]+$/.test(token)) throw new Error('请填写有效的访问令牌。');
+    this.#repo = repo;
+    this.#token = token;
+  }
+
+  clear() {
+    this.#abort.abort();
+    this.#token = '';
+    this.#state = undefined;
+  }
+
+  async #request(endpoint, body) {
+    if (!this.#token) throw new Error('已断开连接，请重新登录。');
+    const accept = endpoint.startsWith('/contents/') && !body
+      ? 'application/vnd.github.object+json' : 'application/vnd.github+json';
+    const headers = { Accept: accept, Authorization: `Bearer ${this.#token}` };
+    if (body) headers['Content-Type'] = 'application/json';
+    try {
+      const path = endpoint === '/user' ? '/user' : `/repos/${this.#repo}${endpoint}`;
+      const response = await fetch(`https://api.github.com${path}`, {
+        method: body ? 'PUT' : 'GET', headers, body: body && JSON.stringify(body),
+        redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+        signal: this.#abort.signal,
+      });
+      if (!response.ok) throw new ApiError(response.status);
+      const result = await response.json();
+      if (this.#token) return result;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      // 远端响应、网络异常都可能含敏感内容，不转发原文。
+      if (this.#token) throw new Error('无法确认 GitHub 请求结果，请检查网络并重新加载数据。');
+    }
+    throw new Error('已断开连接，请重新登录。');
+  }
+
+  async #repository(expected) {
+    const repo = await this.#request('');
+    if (repo?.private !== true || repo.visibility !== 'private' ||
+        repo.full_name?.toLowerCase() !== this.#repo.toLowerCase() || !repo.default_branch || !repo.id) {
+      throw new Error('仅允许连接已确认的私有数据仓库。');
+    }
+    if (expected && (repo.id !== expected.id || repo.default_branch !== expected.branch)) {
+      throw new Error('仓库或默认分支发生变化，请重新加载。');
+    }
+    return { id: repo.id, branch: repo.default_branch, writable: repo.permissions?.push === true };
+  }
+
+  async identity() {
+    const repo = await this.#repository(this.#state?.repo);
+    const user = await this.#request('/user');
+    if (typeof user?.login !== 'string' || !user.login.trim()) throw new Error('无法确认 GitHub 账号。');
+    // 仓库写权限只是前置条件，令牌的 Contents 授权和分支规则仍由 GitHub 在提交时检查。
+    return { login: user.login, writable: repo.writable };
+  }
+
+  async #read(path, branch) {
+    const file = await this.#request(`/contents/${path}?ref=${encodeURIComponent(branch)}`);
+    if (file?.type !== 'file' || !isSha(file.sha)) throw new Error(`无法确认 ${path} 的版本。`);
+    return this.#decode(path, file.sha, file);
+  }
+
+  async #decode(path, sha, file) {
+    // Contents API 对较大文件可能仅给出元数据。按已确认的 SHA 读取同一版本。
+    const blob = !file || file.encoding === 'none' ? await this.#request(`/git/blobs/${sha}`) : file;
+    if (blob?.encoding !== 'base64' || blob.sha !== sha || typeof blob.content !== 'string') {
+      throw new Error(`无法读取 ${path} 的内容。`);
+    }
+    try {
+      const bytes = Uint8Array.from(atob(blob.content), ch => ch.charCodeAt(0));
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      return { sha, value: JSON.parse(text) };
+    } catch {
+      throw new Error(`${path} 不是有效的 UTF-8 JSON 文件。`);
+    }
+  }
+
+  async load() {
+    if (this.#busy) throw new Error('正在读写数据，请稍后重试。');
+    this.#busy = true;
+    try {
+      const repo = await this.#repository();
+      const [config, data] = await Promise.all([this.#read(CONFIG, repo.branch), this.#read(DATA, repo.branch)]);
+      validateData(config.value, data.value);
+      if (!this.#token) throw new Error('已断开连接，请重新登录。');
+      this.#state = { repo, config, data };
+      return structuredClone({ config: config.value, data: data.value });
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  async poll() {
+    if (this.#busy || this.#polling) return null;
+    const state = this.#state;
+    if (!state) throw new Error('请先加载私有仓库。');
+    this.#polling = true;
+    try {
+      const repo = await this.#repository(state.repo);
+      const dir = await this.#request(`/contents/data?ref=${encodeURIComponent(repo.branch)}`);
+      if (this.#state !== state || this.#busy) return null;
+      const entries = Array.isArray(dir) ? dir : dir?.entries;
+      const refresh = async (path, previous) => {
+        const file = Array.isArray(entries) && entries.find(entry => 'data/' + entry.name === path);
+        if (file?.type !== 'file' || !isSha(file.sha)) throw new Error(`无法确认 ${path} 的版本。`);
+        // 用同一次目录查询中的 SHA 读取两个文件，避免混用不同提交的内容。
+        return file.sha === previous.sha ? previous : this.#decode(path, file.sha);
+      };
+      const [config, data] = await Promise.all([refresh(CONFIG, state.config), refresh(DATA, state.data)]);
+      // 手动刷新或保存优先。迟到的轮询响应不能把已推进的基线退回旧版。
+      if (this.#state !== state || this.#busy || (config === state.config && data === state.data)) return null;
+      validateData(config.value, data.value);
+      this.#state = { repo, config, data };
+      return structuredClone({ config: config.value, data: data.value });
+    } finally {
+      this.#polling = false;
+    }
+  }
+
+  async save(base, next, message) {
+    if (this.#busy) throw new Error('正在读写数据，请稍后重试。');
+    const state = this.#state;
+    if (!state) throw new Error('请先加载私有仓库。');
+    if (typeof message !== 'string' || !message.trim()) throw new Error('请填写提交说明。');
+    [base, next] = structuredClone([base, next]);
+    validateData(state.config.value, base);
+    validateData(state.config.value, next);
+    this.#busy = true;
+    try {
+      let remote = state.data;
+      for (let attempt = 0; ; attempt++) {
+        const repo = await this.#repository(state.repo);
+        if (!repo.writable) throw new Error('仓库只读或未确认写权限，未提交。请检查账号与令牌授权。');
+        const config = await this.#read(CONFIG, repo.branch);
+        if (config.sha !== state.config.sha) throw new Error('配置已变更，请重新加载后核对。');
+        if (attempt) {
+          remote = await this.#read(DATA, repo.branch);
+          validateData(config.value, remote.value);
+        }
+        // 编辑开始时的 base 可能早于最近的轮询版本，即使首次提交也必须三方合并。
+        const data = mergeData(base, next, remote.value);
+        validateData(config.value, data);
+        let sha = remote.sha;
+        if (!same(data, remote.value)) {
+          try {
+            const result = await this.#request(`/contents/${DATA}`, {
+              message, content: encode(data), sha, branch: repo.branch,
+            });
+            sha = result?.content?.sha;
+            if (!isSha(sha)) throw new Error('未能确认提交后的版本，请重新加载并核对。');
+          } catch (error) {
+            if (attempt < 2 && [409, 422].includes(error.status)) continue;
+            throw error;
+          }
+        }
+        if (!this.#token) throw new Error('已断开连接，请重新登录。');
+        this.#state = { repo, config, data: { value: data, sha } };
+        return { data: structuredClone(data) };
+      }
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  async history(id) {
+    const state = this.#state;
+    if (!state || !state.data.value.compositions.some(row => row.id === id)) return [];
+    const repo = await this.#repository(state.repo);
+    const query = new URLSearchParams({ path: DATA, sha: repo.branch, per_page: '100' });
+    const commits = await this.#request(`/commits?${query}`);
+    if (!Array.isArray(commits)) throw new Error('无法读取提交记录。');
+    return commits.filter(c => isSha(c?.sha) && typeof c.commit?.message === 'string' &&
+      c.commit.message.includes(`[${id}]`)).map(({ commit, sha }) => ({
+      message: commit.message, at: commit.author?.date || commit.committer?.date || null,
+      url: `https://github.com/${this.#repo}/commit/${sha}`,
+    }));
+  }
+}

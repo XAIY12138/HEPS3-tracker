@@ -1,0 +1,321 @@
+
+import {validateData,escapeHTML as h,parseCSV,toCSV,nextStage} from './model.js'
+import {demo} from './demo.js'
+import {icon} from './icons.js'
+import {GitHubStore} from './github.js'
+import {editRow} from './editor.js'
+import {importTimings} from './timings.js'
+import {audit,addTask,locations} from './tasks.js'
+import {boardRepo,boardStore} from './board.js'
+import {$,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js'
+
+let state,axis,store,mode,filtered=[],f,timer,saving=false
+const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
+let actor='',nickname='',writable=false,checkedAt=0,checking=null,pending=null,publicRepo=''
+const dialog=$('#dialog')
+const localKey=document.querySelector('meta[name=local-session]')?.content
+function localStore(){
+ async function request(body){
+   const reply=await fetch('/__data',{method:body?'POST':'GET',headers:{'X-HEPS3':localKey,'Content-Type':'application/json'},body:body&&JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit'})
+   if(!reply.ok)throw Error(({409:'记录已被其他人更新，未覆盖。请保留修改内容并刷新后再试。',423:'有其他程序正在写入，请稍后重试。',413:'数据过大，本地写入上限为 16 MiB。'})[reply.status]||'无法访问本机私有数据，请检查启动窗口和数据文件。')
+   const value=await reply.json()
+   validateData(value.config,value.data)
+   return value
+ }
+ return {load:()=>request(),save:(_,data)=>request({data,version:state.version}),clear:()=>{}}
+}
+function notify(message){
+ clearTimeout(timer);$('#toast').textContent=message;$('#toast').hidden=false
+ timer=setTimeout(()=>{$('#toast').hidden=true},4200)
+}
+function report(text){$('#message').textContent=text}
+function modal({title,html,style='',buttons,confirm,onConfirm,beforeClose}){
+ dialog.className=style
+ dialog.innerHTML=`<div class="modal-head"><h2 id="modalTitle">${h(title)}</h2><button class="icon plain" aria-label="关闭窗口" data-close>${icon('close',20)}</button></div>
+ <div class="modal-body">${html}</div><div role="alert" id="message"></div><div class="modal-end">${buttons||'<button class="btn" data-close>取消</button>'}${confirm?'<button class="btn primary" id="confirm">'+h(confirm)+'</button>':''}</div>`
+ const close=()=>{if(!saving&&(!beforeClose||beforeClose()))dialog.close()}
+ dialog.querySelectorAll('[data-close]').forEach(btn=>btn.onclick=close)
+ dialog.oncancel=e=>{e.preventDefault();close()}
+ dialog.onclose=()=>{
+   if(dialog.open)return
+   dialog.replaceChildren()
+   if(pending){applySnapshot(pending);pending=null}
+   autoRefresh()
+ }
+ if(confirm&&onConfirm)$('#confirm').onclick=async()=>{
+   if(saving)return
+   report('');saving=true
+   const btn=$('#confirm'),body=$('.modal-body')
+   btn.disabled=true;btn.textContent='处理中…'
+   try{
+     const pending=onConfirm()
+     body.inert=true
+     await pending
+   }catch(e){report(e.message||'操作失败，请重试。')}
+   finally{saving=false;btn.disabled=false;btn.textContent=confirm;body.inert=false}
+ }
+ if(!dialog.open)dialog.showModal()
+}
+function reset(){
+ f={stage:'',status:'',element:'',cluster:'',owner:'',query:'',unfinished:false,sort:'id',dir:1}
+ $('#query').value='';$('#unfinished').checked=false
+ $('#filters').innerHTML=filterOptions(state.config,f,state.data.compositions,mode)
+}
+function setSource(next,client,payload,identity){
+ validateData(payload.config,payload.data,{publicView:next==='board'})
+ if(client!==store)store?.clear()
+ mode=next;store=client;state=payload
+ writable=mode==='local'||!!identity?.writable
+ actor=mode==='local'?nickname:identity?.login||''
+ checking=pending=null;checkedAt=Date.now()
+ axis=state.config.elements.includes('Co')?'Co':state.config.elements[0]
+ reset();$('#filters').hidden=true
+ render()
+}
+function applySnapshot(value){
+ const configChanged=JSON.stringify(state.config)!==JSON.stringify(value.config)
+ if(!configChanged&&(mode==='local'?value.version===state.version:JSON.stringify(state.data)===JSON.stringify(value.data)))return
+ state=value
+ if(configChanged){axis=state.config.elements[0];reset()}
+ render()
+}
+function syncLabel(error=false){
+ const el=$('#sync')
+ if(!el)return
+ el.classList.toggle('warn',error)
+ el.textContent=error?'刷新失败 · 保留上次数据':(mode==='local'?'本机读取':mode==='board'?'公开摘要':'同步')+' '+new Date(checkedAt).toLocaleTimeString('zh-CN',{hour12:false})
+}
+async function refresh(manual=false){
+ if(!store||checking||saving||dialog.open)return
+ const client=store,base=state
+ checking=client
+ try{
+   const value=await (client.poll?client.poll():client.load())
+   if(client!==store||base!==state)return
+   checkedAt=Date.now()
+   if(value){
+     if(dialog.open||saving)pending=value
+     else applySnapshot(value)
+   }
+   syncLabel()
+   if(manual)notify('数据已刷新')
+ }catch(e){
+   if(client!==store)return
+   checkedAt=Date.now();syncLabel(true)
+   if(manual)notify(e.message)
+ }finally{if(checking===client)checking=null}
+}
+function autoRefresh(){
+ if(!document.hidden&&Date.now()-checkedAt>=({local:8000,github:20000,board:90000}[mode]??Infinity))refresh()
+}
+setInterval(autoRefresh,1000)
+document.addEventListener('visibilitychange',autoRefresh)
+window.addEventListener('focus',autoRefresh)
+function draw(){
+ const c=state.config
+ filtered=selectedRows(state.data.compositions,c,f)
+ renderTable(c,filtered,f,axis,mode)
+ renderAnalysis(c,filtered,axis)
+ const active=['stage','status','cluster','element','owner'].filter(k=>f[k]).length
+ const button=$('#filterToggle')
+ button.innerHTML=icon('filter')+'筛选'+(active?' · '+active:'')
+ button.classList.toggle('active',!!active||!$('#filters').hidden)
+ button.setAttribute('aria-expanded',!$('#filters').hidden)
+}
+function render(){
+ const c=state.config,rows=state.data.compositions
+ const limited=mode==='demo'||mode==='board'
+ $('#source').innerHTML=icon(limited?'db':'lock')+(limited?'连接私有库':sourceNames[mode])+icon('down',14)
+ $('#intro').innerHTML=`<div><div class="hero-title"><h1>计算总览</h1><span class="tag">${mode==='demo'?'虚构演示 · 只读':mode==='board'?'公开进度 · 只读':mode==='local'?'仅本机':writable?'共享任务':'私有库 · 只读'}</span></div>
+ <p class="muted">${c.elements.join(' · ')}<span> / </span>${c.metalSites} 个金属位点<span> / </span>${c.stages.length} 个阶段</p></div>
+ <div class="action-stack"><div class="actions">
+ ${writable?'<button id="timings" class="btn">'+icon('clock')+'读取耗时</button>':''}
+ <button id="export" class="btn">${icon('export')}导出 CSV</button>
+ ${mode==='board'?'':'<button id="import" class="btn">'+icon('import')+'导入组分</button>'}
+ <button id="add" class="btn primary" ${writable?'':'title="连接可写的私有数据仓库后添加"'}>${icon('plus')}添加任务</button></div>
+ ${store?`<div class="sync-line">
+ ${limited?'':`<button class="link" id="me" title="${mode==='local'?'设置本机署名':'当前 GitHub 账号'}">${icon('person',14)}${h(actor||'设置署名')}</button>`}
+ <span id="sync" role="status"></span><button id="refresh" class="link" title="刷新数据" aria-label="刷新数据">${icon('refresh',14)}</button></div>`:''}</div>`
+ syncLabel()
+ $('#filters').innerHTML=filterOptions(c,f,rows,mode)
+ $('#query').placeholder=limited?'搜索组分编号或元素':'编号、元素、负责人或路径'
+ $('#query').setAttribute('aria-label',$('#query').placeholder)
+ $('#foot').textContent=mode==='demo'?'示例数据仅供体验，不包含科研记录。':sourceNames[mode]+' · 计算状态由你手动确认'
+ $('#clusters').hidden=mode==='board'
+ $('#analysis').classList.toggle('solo',mode==='board')
+ renderStats(c,rows)
+ draw()
+}
+function source(intent=''){
+ const useLocal=localKey&&mode!=='local'
+ modal({title:'数据源',html:`<div class="row-between"><span class="flex">${icon(mode==='demo'?'db':'lock')}${sourceNames[mode]}</span>
+ ${mode==='github'?'<button class="link" id="exit">退出并清除令牌</button>':mode==='local'?'<button class="link" id="exit">切换至演示</button>':''}</div>
+ <p class="form-note">${intent?'添加或导入任务需要连接可写的共享仓库，或在本机启动器中打开私有数据。':mode==='local'?'当前更改只写入本机独立数据目录，未自动上传。':'请两位成员连接同一私有仓库，各自使用自己的账号。'}</p>
+ ${useLocal?'<button class="btn pad-top" id="local">打开本机私有数据</button>':''}
+ <hr class="line"><h3>连接 GitHub 私有数据仓库</h3>
+ <label class="field pad-top">仓库名称<input autocomplete="off" id="repo" placeholder="owner/private-repository"></label>
+ <label class="field pad-top">Fine-grained token<input autocomplete="off" type="password" placeholder="仅授权这个私有数据仓库" id="token"></label>
+ <p class="hint">请只在可信的站点输入令牌。读取需要 Contents 读取权限，保存需要读写权限。令牌只在内存中使用，刷新或退出即清除。</p>
+ <p class="hint">切换数据源不会复制或上传当前记录。</p>`,
+ confirm:'连接私有库',onConfirm:async()=>{
+    const client=new GitHubStore($('#repo').value.trim(),$('#token').value.trim())
+    $('#token').value=''
+    try{
+      const data=await client.load(),user=await client.identity()
+      setSource('github',client,data,user);dialog.close()
+      notify(user.writable?'已连接私有数据仓库':'此账号当前仅可查看')
+      if(intent&&user.writable)queueMicrotask(()=>intent==='add'?createTask():importRows())
+    }
+    catch(e){client.clear();throw e}
+ }})
+ if($('#exit'))$('#exit').onclick=()=>{if(saving)return;setSource('demo',null,demo());dialog.close();if(publicRepo)loadBoard();else notify('已切换至虚构演示数据')}
+ if(useLocal)$('#local').onclick=async e=>{
+   const client=localStore()
+   try{
+     e.target.disabled=true
+     const value=await client.load()
+     if(e.target.isConnected&&dialog.open&&!saving){setSource('local',client,value);dialog.close();if(intent)intent==='add'?createTask():importRows()}
+   }catch(err){report(err.message)}finally{e.target.disabled=false}
+ }
+}
+async function commit(next,message,name=actor){
+ if(!writable)throw Error('当前数据源只读。')
+ const client=store
+ const changed=audit(state.config,state.data,next,name||'本机')
+ const result=await client.save(state.data,changed,message)
+ if(store!==client)return
+ if(mode==='local')actor=nickname=name
+ pending=null;checkedAt=Date.now()
+ state={...state,...result};dialog.close();render()
+ notify(mode==='github'?'已保存到私有仓库':'已保存到本机私有目录')
+}
+function signature(){
+ if(mode!=='local'){source();return}
+ modal({title:'设置署名',html:`<label class="field">你的名字或昵称<input id="nickname" maxlength="40" value="${h(actor)}" autocomplete="off" autofocus></label>
+ <p class="hint">用于本机认领和修改记录。本次页面有效，若之后使用共享仓库，建议使用相同的 GitHub 用户名。</p>`,
+ confirm:'确定',onConfirm:()=>{
+   const name=$('#nickname').value.trim()
+   if(!name)throw Error('请输入署名。')
+   actor=nickname=name;dialog.close();render()
+ }})
+}
+function createTask(seed){
+ if(!writable){source('add');return}
+ const {config,data}=state
+ addTask({config,rows:data.compositions,actor,local:mode==='local',modal,seed,save:async(row,name,more)=>{
+   await commit({...data,compositions:[...data.compositions,row]},'add ['+row.id+']',name)
+   reset();draw()
+   if(more)createTask(row)
+   else{
+     const item=document.querySelector('.data-row[data-id="'+row.id+'"]')
+     item?.classList.add('added');item?.scrollIntoView({block:'nearest'})
+   }
+ }})
+}
+function openRow(id,stage){
+ const row=state.data.compositions.find(r=>r.id===id)
+ if(!row)return
+ editRow({config:state.config,row,stage,store,modal,report,mode,actor,edit:writable,save:async(draft,msg,name)=>{
+  const next={...state.data,compositions:state.data.compositions.map(o=>o.id===id?draft:o)}
+  await commit(next,msg,name)
+ }})
+}
+function importRows(){
+ if(!writable){source('import');return}
+ const config=state.config
+ modal({title:'导入组分',html:`<p class="muted">选择 CSV 文件或从 Excel 粘贴表格。首列为 id，其他列为金属元素及原子数，合计须为 ${config.metalSites}。新组分的阶段默认为未开始。</p>
+ <input class="pad-top" type="file" id="csv" accept=".csv,.txt">
+ <label class="field pad-top">CSV 或制表符分隔的表格<textarea id="bulk" rows="7" placeholder="id,${config.elements.join(',')}"></textarea></label>
+ <p id="preview" class="hint"></p>`,confirm:'确认导入',onConfirm:async()=>{
+   const {additions}=parse()
+   if(!additions.length)throw Error('没有新的组分。')
+   const next={...state.data,compositions:[...state.data.compositions,...additions]}
+   await commit(next,'import '+additions.length+' compositions '+additions.map(r=>'['+r.id+']').join(' '))
+   reset();draw()
+ }})
+ function parse(){
+   const result=parseCSV($('#bulk').value,config,state.data.compositions)
+   $('#preview').textContent='新增 '+result.additions.length+' 个组分，跳过 '+result.duplicates.length+' 个重复编号。'+result.duplicates.slice(0,8).join('、')
+   return result
+ }
+ function preview(){
+   report('');$('#preview').textContent=''
+   try{parse()}catch(e){report(e.message)}
+ }
+ $('#bulk').oninput=preview
+ $('#csv').onchange=async e=>{
+   const file=e.target.files[0];if(!file)return
+   const content=await file.text()
+   if(e.target.isConnected){$('#bulk').value=content;preview()}
+ }
+}
+function exportRows(){
+ modal({title:'导出 CSV',html:`<p>导出当前筛选的 ${filtered.length} 个组分，包含各阶段的状态、耗时和结果。</p>
+ ${mode==='board'?'':'<label class="toggle pad-top"><input id="paths" type="checkbox"><span></span>包含计算目录和结果位置</label>'}
+ <p class="hint">文件包含科研记录，仅保存在自己的设备上。</p>`,confirm:'下载 CSV',onConfirm:()=>{
+  const csv=toCSV(filtered,state.config,$('#paths')?.checked)
+  const a=document.createElement('a');a.download='HEPS3-'+new Date().toISOString().slice(0,10)+'.csv'
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);dialog.close()
+ }})
+}
+function allNext(){
+ const c=state.config,rows=state.data.compositions
+ const groups=c.stages.map(s=>({s,rs:rows.filter(r=>nextStage(r,c)?.key===s.key)})).filter(x=>x.rs.length)
+ modal({title:'下一步计算',html:groups.map(({s,rs})=>`<h3 class="pad-top">${h(s.label)} · ${rs.length}</h3>${rs.map(r=>`<button data-id="${r.id}" data-stage="${s.key}" class="next"><code>${r.id}</code>${icon('arrow')}</button>`).join('')}`).join(''),buttons:'<button class="btn" data-close>关闭</button>'})
+}
+function theme(dark){
+ document.documentElement.dataset.theme=dark?'dark':'light'
+ $('#theme').innerHTML=icon(dark?'sun':'moon',19)
+ $('#theme').title=dark?'浅色模式':'深色模式'
+}
+theme(matchMedia('(prefers-color-scheme: dark)').matches)
+$('#theme').onclick=()=>theme(document.documentElement.dataset.theme!=='dark')
+$('#source').onclick=()=>source()
+$('#searchIcon').innerHTML=icon('search')
+$('#query').oninput=e=>{f.query=e.target.value;draw()}
+$('#unfinished').onchange=e=>{f.unfinished=e.target.checked;draw()}
+$('#filters').onchange=e=>{if(e.target.dataset.filter){f[e.target.dataset.filter]=e.target.value;draw()}}
+$('#analysis').onchange=e=>{if(e.target.id==='axis'){axis=e.target.value;draw()}}
+$('#filterToggle').onclick=()=>{$('#filters').hidden=!$('#filters').hidden;draw()}
+document.addEventListener('click',async e=>{
+ const el=e.target.closest('[data-id],button')
+ if(!el||saving)return
+ if(el.dataset.id){openRow(el.dataset.id,el.dataset.stage);return}
+ if(el.dataset.sort){
+    f.dir=el.dataset.sort===f.sort?-f.dir:1;f.sort=el.dataset.sort;draw();return
+ }
+ switch(el.id){
+   case 'refresh':await refresh(true);break
+   case 'add':createTask();break
+   case 'me':signature();break
+   case 'timings':importTimings(state,modal,commit,report);break
+   case 'import':importRows();break
+   case 'export':exportRows();break
+   case 'allNext':allNext();break
+   case 'reset':case 'clearFilters':reset();draw();break
+   default:if(el.dataset.locations)locations(state.data.compositions.find(r=>r.id===el.dataset.locations),state.config,modal,report)
+ }
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Enter'&&e.target.matches('g[data-id]'))openRow(e.target.dataset.id)
+})
+function activeLink(){
+ document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===(location.hash||'#top')))
+}
+window.addEventListener('hashchange',activeLink);activeLink()
+window.addEventListener('pagehide',()=>{if(mode==='github'){store.clear();dialog.close();setSource('demo',null,demo())}})
+async function loadBoard(){
+ const client=boardStore(publicRepo)
+ try{
+   const value=await client.load()
+   if(!store&&!dialog.open)setSource('board',client,value)
+ }catch{if(!store)notify('公开摘要未配置或无法读取，当前显示虚构演示。')}
+}
+setSource('demo',null,demo())
+try{publicRepo=boardRepo(location)}catch(e){notify(e.message)}
+if(publicRepo)await loadBoard()
+else if(localKey){
+ try{const client=localStore();setSource('local',client,await client.load())}
+ catch(e){notify('本地加载失败，当前为演示数据。'+e.message)}
+}
