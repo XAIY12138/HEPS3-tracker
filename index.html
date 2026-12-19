@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>HEPS₃ · 计算追踪</title>
+<link href="./logo.svg" rel="icon">
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./js/app.js"></script>
+</head>
+<body>
+<header><div class="shell bar">
+<a href="#top" class="brand"><img src="./logo.svg" width="36" height="36" alt=""><b>HEPS<sub>3</sub></b><span>计算追踪</span></a>
+<nav><a href="#top" class="active">计算总览</a><a href="#analysis">数据分析</a></nav>
+<div class="actions"><button id="theme" class="icon plain" aria-label="切换深色模式"></button><button class="btn" id="source">数据源</button></div>
+</div></header>
+<main id="top" class="shell">
+  <div id="intro" class="section-title"></div>
+  <div id="stats" class="panel summary"></div>
+  <section id="table" class="panel ledger">
+    <div class="tools">
+      <h2>组分清单 <span class="count" id="count"></span></h2>
+      <div class="toolbar">
+        <label class="search"><span id="searchIcon"></span><input id="query" type="search" placeholder="编号、元素、负责人或路径" autocomplete="off" aria-label="搜索编号、元素、负责人或路径"></label>
+        <button id="filterToggle" class="btn" aria-expanded="false">筛选</button>
+        <label class="toggle"><input type="checkbox" id="unfinished"><span></span>仅未完成</label>
+      </div>
+    </div>
+    <div id="filters" hidden></div>
+    <div id="rows" class="table-clip"></div>
+  </section>
+  <section class="analysis" id="analysis">
+    <div class="panel chart" id="chart"></div>
+    <div class="panel" id="clusters"></div>
+  </section>
+  <footer><span>HEPS₃ · CP2K</span><span id="foot"></span></footer>
+</main>
+<dialog id="dialog" aria-labelledby="modalTitle"></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<noscript>请开启 JavaScript，并通过本地启动器或 GitHub Pages 打开本网页。</noscript>
+</body></html>
