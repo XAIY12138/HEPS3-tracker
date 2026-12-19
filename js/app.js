@@ -1,13 +1,14 @@
 
-import {validateData,escapeHTML as h,parseCSV,toCSV,nextStage} from './model.js'
-import {demo} from './demo.js'
-import {icon} from './icons.js'
-import {GitHubStore} from './github.js'
-import {editRow} from './editor.js'
-import {importTimings} from './timings.js'
-import {audit,addTask,locations} from './tasks.js'
-import {boardRepo,boardStore} from './board.js'
-import {$,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js'
+import {validateData,escapeHTML as h,toCSV,nextStage} from './model.js?v=2'
+import {demo} from './demo.js?v=2'
+import {icon} from './icons.js?v=2'
+import {GitHubStore} from './github.js?v=2'
+import {editRow} from './editor.js?v=2'
+import {importCompositions} from './imports.js?v=2'
+import {importGaps} from './gaps.js?v=2'
+import {audit,addTask,locations} from './tasks.js?v=2'
+import {boardRepo,boardStore} from './board.js?v=2'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=2'
 
 let state,axis,store,mode,filtered=[],f,timer,saving=false
 const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
@@ -29,11 +30,11 @@ function notify(message){
  timer=setTimeout(()=>{$('#toast').hidden=true},4200)
 }
 function report(text){$('#message').textContent=text}
-function modal({title,html,style='',buttons,confirm,onConfirm,beforeClose}){
+function modal({title,html,style='',buttons,confirm,onConfirm}){
  dialog.className=style
  dialog.innerHTML=`<div class="modal-head"><h2 id="modalTitle">${h(title)}</h2><button class="icon plain" aria-label="关闭窗口" data-close>${icon('close',20)}</button></div>
  <div class="modal-body">${html}</div><div role="alert" id="message"></div><div class="modal-end">${buttons||'<button class="btn" data-close>取消</button>'}${confirm?'<button class="btn primary" id="confirm">'+h(confirm)+'</button>':''}</div>`
- const close=()=>{if(!saving&&(!beforeClose||beforeClose()))dialog.close()}
+ const close=()=>{if(!saving)dialog.close()}
  dialog.querySelectorAll('[data-close]').forEach(btn=>btn.onclick=close)
  dialog.oncancel=e=>{e.preventDefault();close()}
  dialog.onclose=()=>{
@@ -114,7 +115,7 @@ window.addEventListener('focus',autoRefresh)
 function draw(){
  const c=state.config
  filtered=selectedRows(state.data.compositions,c,f)
- renderTable(c,filtered,f,axis,mode)
+ renderTable(c,filtered,f,axis,mode,writable)
  renderAnalysis(c,filtered,axis)
  const active=['stage','status','cluster','element','owner'].filter(k=>f[k]).length
  const button=$('#filterToggle')
@@ -129,9 +130,9 @@ function render(){
  $('#intro').innerHTML=`<div><div class="hero-title"><h1>计算总览</h1><span class="tag">${mode==='demo'?'虚构演示 · 只读':mode==='board'?'公开进度 · 只读':mode==='local'?'仅本机':writable?'共享任务':'私有库 · 只读'}</span></div>
  <p class="muted">${c.elements.join(' · ')}<span> / </span>${c.metalSites} 个金属位点<span> / </span>${c.stages.length} 个阶段</p></div>
  <div class="action-stack"><div class="actions">
- ${writable?'<button id="timings" class="btn">'+icon('clock')+'读取耗时</button>':''}
+ <button id="gaps" class="btn" title="拖入 CP2K curve.dos，预览总态密度曲线">${icon('curve')}读取带隙</button>
  <button id="export" class="btn">${icon('export')}导出 CSV</button>
- ${mode==='board'?'':'<button id="import" class="btn">'+icon('import')+'导入组分</button>'}
+ ${mode==='board'?'':'<button id="import" class="btn" title="也可以直接拖入 .vasp 或 CSV 文件">'+icon('import')+'导入组分</button>'}
  <button id="add" class="btn primary" ${writable?'':'title="连接可写的私有数据仓库后添加"'}>${icon('plus')}添加任务</button></div>
  ${store?`<div class="sync-line">
  ${limited?'':`<button class="link" id="me" title="${mode==='local'?'设置本机署名':'当前 GitHub 账号'}">${icon('person',14)}${h(actor||'设置署名')}</button>`}
@@ -146,7 +147,7 @@ function render(){
  renderStats(c,rows)
  draw()
 }
-function source(intent=''){
+function source(intent='',files=[]){
  const useLocal=localKey&&mode!=='local'
  modal({title:'数据源',html:`<div class="row-between"><span class="flex">${icon(mode==='demo'?'db':'lock')}${sourceNames[mode]}</span>
  ${mode==='github'?'<button class="link" id="exit">退出并清除令牌</button>':mode==='local'?'<button class="link" id="exit">切换至演示</button>':''}</div>
@@ -164,7 +165,7 @@ function source(intent=''){
       const data=await client.load(),user=await client.identity()
       setSource('github',client,data,user);dialog.close()
       notify(user.writable?'已连接私有数据仓库':'此账号当前仅可查看')
-      if(intent&&user.writable)queueMicrotask(()=>intent==='add'?createTask():importRows())
+      if(intent&&user.writable)queueMicrotask(()=>intent==='add'?createTask():importRows(files))
     }
     catch(e){client.clear();throw e}
  }})
@@ -174,7 +175,7 @@ function source(intent=''){
    try{
      e.target.disabled=true
      const value=await client.load()
-     if(e.target.isConnected&&dialog.open&&!saving){setSource('local',client,value);dialog.close();if(intent)intent==='add'?createTask():importRows()}
+     if(e.target.isConnected&&dialog.open&&!saving){setSource('local',client,value);dialog.close();if(intent)intent==='add'?createTask():importRows(files)}
    }catch(err){report(err.message)}finally{e.target.disabled=false}
  }
 }
@@ -182,6 +183,8 @@ async function commit(next,message,name=actor){
  if(!writable)throw Error('当前数据源只读。')
  const client=store
  const changed=audit(state.config,state.data,next,name||'本机')
+ if(/(?:github_pat_|gh[pousr]_)[a-zA-Z0-9_]{20,}/.test(JSON.stringify(changed)))
+   throw Error('检测到疑似 GitHub 令牌，已停止保存。请检查浏览器是否误填了登录信息。')
  const result=await client.save(state.data,changed,message)
  if(store!==client)return
  if(mode==='local')actor=nickname=name
@@ -220,35 +223,51 @@ function openRow(id,stage){
   await commit(next,msg,name)
  }})
 }
-function importRows(){
- if(!writable){source('import');return}
- const config=state.config
- modal({title:'导入组分',html:`<p class="muted">选择 CSV 文件或从 Excel 粘贴表格。首列为 id，其他列为金属元素及原子数，合计须为 ${config.metalSites}。新组分的阶段默认为未开始。</p>
- <input class="pad-top" type="file" id="csv" accept=".csv,.txt">
- <label class="field pad-top">CSV 或制表符分隔的表格<textarea id="bulk" rows="7" placeholder="id,${config.elements.join(',')}"></textarea></label>
- <p id="preview" class="hint"></p>`,confirm:'确认导入',onConfirm:async()=>{
-   const {additions}=parse()
-   if(!additions.length)throw Error('没有新的组分。')
-   const next={...state.data,compositions:[...state.data.compositions,...additions]}
-   await commit(next,'import '+additions.length+' compositions '+additions.map(r=>'['+r.id+']').join(' '))
+function removeRow(id){
+ if(!writable)return
+ const {data,config}=state
+ const row=data.compositions.find(r=>r.id===id)
+ if(!row)return
+ modal({title:'删除组分 '+id+'？',style:'remove-dialog',html:`
+ <p class="formula">${chemistry(row,config)}</p>
+ <p class="form-note">将从${mode==='github'?'共享私有库':'本机清单'}删除该组分及全部阶段记录。集群中的计算和文件不受影响。</p>`,
+ confirm:'确认删除',onConfirm:async()=>{
+   await commit({...data,compositions:data.compositions.filter(r=>r.id!==id)},'delete ['+id+']')
+   notify('已从'+(mode==='github'?'共享私有库':'本机清单')+'删除组分 '+id)
+ }})
+}
+function importRows(files=[]){
+ if(!writable){source('import',files);return}
+ const {config,data}=state
+ importCompositions({config,rows:data.compositions,modal,report,files,save:async additions=>{
+   await commit({...data,compositions:[...data.compositions,...additions]},'import '+additions.length+' compositions '+additions.map(r=>'['+r.id+']').join(' '))
    reset();draw()
  }})
- function parse(){
-   const result=parseCSV($('#bulk').value,config,state.data.compositions)
-   $('#preview').textContent='新增 '+result.additions.length+' 个组分，跳过 '+result.duplicates.length+' 个重复编号。'+result.duplicates.slice(0,8).join('、')
-   return result
- }
- function preview(){
-   report('');$('#preview').textContent=''
-   try{parse()}catch(e){report(e.message)}
- }
- $('#bulk').oninput=preview
- $('#csv').onchange=async e=>{
-   const file=e.target.files[0];if(!file)return
-   const content=await file.text()
-   if(e.target.isConnected){$('#bulk').value=content;preview()}
- }
 }
+function openGaps(files=[]){
+ importGaps({state,modal,report,files,commit:writable?commit:null})
+}
+// 拖放时保留原文件在本机，弹窗负责预览，只有确认后才提交结构化字段。
+const fileDrag=e=>e.dataTransfer?.types.includes('Files')
+document.addEventListener('dragover',e=>{
+ if(!fileDrag(e))return
+ e.preventDefault()
+ if(!dialog.open&&!saving)document.body.classList.add('file-hover')
+})
+document.addEventListener('dragleave',e=>{
+ if(!e.relatedTarget)document.body.classList.remove('file-hover')
+})
+document.addEventListener('drop',e=>{
+ document.body.classList.remove('file-hover')
+ if(!fileDrag(e)||e.defaultPrevented)return
+ e.preventDefault()
+ if(dialog.open||saving)return
+ const files=Array.from(e.dataTransfer.files)
+ if(!files.length)return
+ if(files.every(f=>/\.dos$/i.test(f.name)))openGaps(files)
+ else if(files.every(f=>/\.(vasp|csv|txt|tsv)$/i.test(f.name)))importRows(files)
+ else notify('请分开拖入组分文件（.vasp 或表格）和带隙文件（.dos）。')
+})
 function exportRows(){
  modal({title:'导出 CSV',html:`<p>导出当前筛选的 ${filtered.length} 个组分，包含各阶段的状态、耗时和结果。</p>
  ${mode==='board'?'':'<label class="toggle pad-top"><input id="paths" type="checkbox"><span></span>包含计算目录和结果位置</label>'}
@@ -289,12 +308,13 @@ document.addEventListener('click',async e=>{
    case 'refresh':await refresh(true);break
    case 'add':createTask();break
    case 'me':signature();break
-   case 'timings':importTimings(state,modal,commit,report);break
+   case 'gaps':openGaps();break
    case 'import':importRows();break
    case 'export':exportRows();break
    case 'allNext':allNext();break
    case 'reset':case 'clearFilters':reset();draw();break
-   default:if(el.dataset.locations)locations(state.data.compositions.find(r=>r.id===el.dataset.locations),state.config,modal,report)
+   default:if(el.dataset.remove)removeRow(el.dataset.remove)
+   else if(el.dataset.locations)locations(state.data.compositions.find(r=>r.id===el.dataset.locations),state.config,modal,report)
  }
 })
 document.addEventListener('keydown',e=>{

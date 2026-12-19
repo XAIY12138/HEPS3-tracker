@@ -1,4 +1,4 @@
-import { validateData } from './model.js';
+import { validateData } from './model.js?v=2';
 
 const CONFIG = 'data/config.json';
 const DATA = 'data/compositions.json';
@@ -43,6 +43,15 @@ function stageFields({ updatedAt, updatedBy, owner, ...fields }) {
 function mergeFields(base, local, remote, path, kind) {
   if (same(local, base)) return remote;
   if (same(remote, base)) return local;
+  if (kind === 'row') {
+    if (!local) throw new Error(`${path} 的记录已变更，未删除。请刷新并核对最新内容。`);
+    if (!remote) throw new Error(`${path} 已被删除，不能同时修改。请保留草稿后刷新。`);
+    // 同一编号可在删除后重新使用。网页和集群导入均会产生新的创建事件。
+    const created = remote.history?.find(e => /^(?:添加任务(?: \/ |$)|从 VASP 导入组分$)/.test(e.action));
+    if (created && !base.history?.some(e => e.id === created.id)) {
+      throw new Error(`${path} 已被重新添加，不能将旧草稿合并到新任务。请保留草稿后刷新。`);
+    }
+  }
   // 即使两人的认领内容逐字相同，也必须先核对负责人。
   if (kind === 'stage') {
     const [b, l, r] = [base, local, remote].map(stageFields);

@@ -1,8 +1,8 @@
 
-import {escapeHTML as h,nextStage,formatDuration} from './model.js'
-import {parseCp2kFile} from './cp2k.js'
-import {icon} from './icons.js'
-import {$,chemistry,fractions,options} from './views.js'
+import {escapeHTML as h,nextStage,formatDuration} from './model.js?v=2'
+import {stageGap} from './gaps.js?v=2'
+import {icon} from './icons.js?v=2'
+import {$,chemistry,fractions,options} from './views.js?v=2'
 
 const numberFields=['cores','nodes','gapEv','durationSeconds','energyHa']
 const dates=['submittedAt','startedAt','endedAt']
@@ -32,7 +32,7 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
  <div class="tabs"></div><div id="stageFields"></div>
  <hr class="line"><label class="field">组分备注<textarea id="rowNotes" rows="2" ${edit?'':'readonly'}>${h(row.notes)}</textarea></label>
  <button class="link pad-top" id="history">${icon('clock')} 查看修改历史</button><div id="historyList"></div>`,
- buttons:edit?'':'<button class="btn" data-close>关闭</button>',confirm:edit?'保存记录':'',beforeClose:()=>!dirty||confirm('放弃本次未保存的修改？'),onConfirm:async()=>{
+ buttons:edit?'':'<button class="btn" data-close>关闭</button>',confirm:edit?'保存记录':'',onConfirm:async()=>{
   if(!dirty){dialog.close();return}
   collect()
   if(row.notes!==undefined||$('#rowNotes').value)draft.notes=$('#rowNotes').value
@@ -66,7 +66,7 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
   const allowClaim=c.statuses.some(x=>x.key==='claimed')&&original.status==='todo'&&!original.owner
   const mayRelease=original.status==='claimed'
   const pathField=(id,label)=>`<div class="full field"><div class="row-between"><span>${label}</span>${id==='path'?'<button class="link" id="showPath">'+(reveal?'隐藏路径':'显示路径')+'</button>':''}</div>
-   <div class="flex"><input aria-label="${label}" autocomplete="off" type="${reveal?'text':'password'}" data-field="${id}" ${edit?'':'readonly'} value="${h(s[id])}"><button class="icon" id="${id==='path'?'copyPath':'copyResult'}" aria-label="复制${label}" title="复制${label}">${icon('copy')}</button></div></div>`
+   <div class="flex"><input aria-label="${label}" autocomplete="off" spellcheck="false" type="text" class="${reveal?'':'masked-path'}" data-field="${id}" ${edit?'':'readonly'} value="${h(s[id])}"><button class="icon" id="${id==='path'?'copyPath':'copyResult'}" aria-label="复制${label}" title="复制${label}">${icon('copy')}</button></div></div>`
   const field=(name,label,type='text',attrs='',cl='')=>`<label class="field ${cl}">${label}<input type="${type}" data-field="${name}" ${attrs} value="${h(dates.includes(name)?localDate(s[name]):s[name])}" ${disabled}></label>`
   const select=(name,label,pairs)=>`<label class="field">${label}<select data-field="${name}" ${disabled}>${options(pairs,s[name]||'')}</select></label>`
   fields().innerHTML=`<div class="formgrid">
@@ -78,9 +78,9 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
   ${select('cluster','计算集群',[['','未指定集群'],...c.clusters.map(k=>[k.id,k.name])])}
   ${pathField('path','计算目录')}
   ${pathField('resultPath','结果位置')}
-  ${edit?`<div class="import-box full" id="drop"><div class="row-between"><div><h3>${icon('clock')} 读取 CP2K 耗时</h3><p>拖入 .out 或选择文件，只提取时间，不改状态。</p></div>
-  <button class="btn" id="pickLog">${icon('import')}选择 .out</button><input type="file" id="log" accept=".out,.log,.txt" hidden></div>
-  <div id="logResult" aria-live="polite"></div></div>`:''}
+  ${edit?'<div class="full" id="stageGap"></div>':''}
+  ${field('gapEv','带隙（eV）','number','min="0" step="any"')}
+  ${field('energyHa','总能量（Ha）','number','step="any"')}
   ${field('startedAt','开始时间','datetime-local','step="0.001"','stamp')}
   ${field('endedAt','结束时间','datetime-local','step="0.001"','stamp')}
   ${field('durationSeconds','持续时间（秒）','number','min="0" step="any"')}
@@ -89,12 +89,14 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
   ${field('jobId','作业号')}
   ${field('cores','核数','number','min="1" step="1"')}
   ${field('nodes','节点数','number','min="1" step="1"')}
-  ${field('gapEv','带隙（eV）','number','min="0" step="any"')}
-  ${field('energyHa','总能量（Ha）','number','step="any"')}
   <label class="full field">阶段备注<textarea data-field="notes" rows="2" ${disabled}>${h(s.notes)}</textarea></label></div>`
   for(const el of fields().querySelectorAll('[data-field]'))el.dataset.original=el.value
   const get=name=>fields().querySelector('[data-field="'+name+'"]')
-  $('#showPath').onclick=e=>{reveal=!reveal;get('path').type=get('resultPath').type=reveal?'text':'password';e.target.textContent=reveal?'隐藏路径':'显示路径'}
+  $('#showPath').onclick=e=>{
+    reveal=!reveal
+    for(const field of ['path','resultPath'])get(field).classList.toggle('masked-path',!reveal)
+    e.target.textContent=reveal?'隐藏路径':'显示路径'
+  }
   for(const [id,fieldName] of [['#copyPath','path'],['#copyResult','resultPath']])$(id).onclick=async()=>{
    try{
     if(!get(fieldName).value)throw Error('尚未填写路径。')
@@ -132,39 +134,7 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
     }
     display()
   }
-  const output=$('#logResult'),drop=$('#drop')
-  const pick=$('#pickLog')
-  let serial=0
-  async function read(file){
-    if(!file)return
-    const readId=++serial
-    output.textContent='正在本机读取时间标记…'
-    try{
-      const {runs,unmatchedStarts,unmatchedEnds}=await parseCp2kFile(file)
-      if(current!==token||readId!==serial||!output.isConnected)return
-      if(!runs.length){output.textContent='没有成对的 PROGRAM STARTED AT 和 PROGRAM ENDED AT，原时间未改动。';return}
-      const match=file.name.match(/(?:HEPS3[_-])?(\d+)[p.](\d+)/i)
-      const different=match&&match[1]+'.'+match[2]!==row.id
-      const warn=different?'文件名中的组分编号与此记录不同，请核对。':''
-      const incomplete=unmatchedStarts+unmatchedEnds
-      output.innerHTML=`<b>${h(file.name)}</b><p>${warn}找到 ${runs.length} 段完整记录${incomplete?'，另有 '+incomplete+' 个未配对标记':''}。</p>
-      <select id="segment" aria-label="选择运行时段">${options(runs.map((r,i)=>[i,r.startedAt.replace('T',' ')+' → '+r.endedAt.replace('T',' ')]),runs.length-1)}</select>
-      <div class="row-between pad-top"><strong id="value"></strong><button class="btn" id="applyLog">填入时间</button></div>`
-      const segment=$('#segment'),apply=$('#applyLog')
-      const preview=()=>{$('#value').textContent=formatDuration(runs[Number(segment.value)].durationSeconds);apply.textContent='填入时间'}
-      preview();segment.onchange=preview
-      apply.onclick=()=>{
-        for(const [name,v] of Object.entries(runs[Number(segment.value)]))get(name).value=v
-        dirty=true;display();apply.textContent='已填入，待保存'
-      }
-      if(!different&&runs.length===1&&!incomplete&&!get('startedAt').value&&!get('endedAt').value&&!get('durationSeconds').value)apply.click()
-    }catch{output.textContent='读取失败，请检查本地输出文件。'}
-  }
-  pick.onclick=()=>$('#log').click()
-  $('#log').onchange=e=>{read(e.target.files[0]);e.target.value=''}
-  drop.ondragover=e=>{e.preventDefault();drop.classList.add('drag')}
-  drop.ondragleave=()=>drop.classList.remove('drag')
-  drop.ondrop=e=>{e.preventDefault();drop.classList.remove('drag');read(e.dataTransfer.files[0])}
+  stageGap($('#stageGap'),row.id,stageInfo,get('gapEv'))
  }
  draw()
  $('.tabs').onclick=e=>{

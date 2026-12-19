@@ -1,4 +1,6 @@
 const icons={
+trash:'<path d="M3 6h18M9 6V3h6v3m4 0-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6m5 4v7m4-7v7"/>',
+curve:'<path d="M3 3v18h18M5 16l3-9 3 9h4l3-12 3 12"/>',
 plus:'<path d="M12 4v16M4 12h16"/>',
 person:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>',
 folder:'<path d="M3 8V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1ZM3 10h18"/>',

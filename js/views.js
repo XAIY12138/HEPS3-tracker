@@ -1,6 +1,6 @@
 
-import {escapeHTML as h,overall,nextStage,gap,formatDuration} from './model.js'
-import {icon} from './icons.js'
+import {escapeHTML as h,overall,nextStage,gap,formatDuration} from './model.js?v=2'
+import {icon} from './icons.js?v=2'
 export const $=s=>document.querySelector(s)
 export const options=(choices,chosen)=>choices.map(([v,label])=>`<option value="${h(v)}" ${chosen===v?'selected':''}>${h(label)}</option>`).join('')
 const stats=[['done','已完成','#10947f'],['running','进行中','#4486e3'],['claimed','已认领','#8874ca'],['todo','待计算','#c3cfd9'],['failed','需处理','#e47762']]
@@ -77,7 +77,7 @@ export function selectedRows(rows,c,f){
  })
 }
 const byline=who=>who?`<small class="byline" title="${h(who)}">${icon('person',12)} ${h(who)}</small>`:''
-export function renderTable(c,rows,f,axis,mode){
+export function renderTable(c,rows,f,axis,mode,writable=false){
  const headings=[['id','组分编号'],['counts','化学式'],...c.stages.map(s=>['s:'+s.key,s.label]),['gap','带隙 (eV)']]
  if(mode!=='board')headings.push(['updated','最后更新'])
  $('#rows').innerHTML=`<table><thead><tr>${headings.map(([k,v])=>`<th aria-sort="${f.sort===k?(f.dir===1?'ascending':'descending'):'none'}"><button data-sort="${k}" ${f.sort===k?'data-current':''}>${h(v)}${icon(f.sort===k?(f.dir===1?'up':'down'):'sort',14)}</button></th>`).join('')}<th></th></tr></thead><tbody>
@@ -90,7 +90,8 @@ export function renderTable(c,rows,f,axis,mode){
  }).join('')}
  <td>${gap(r,c)!=null?'<span class="gapval">'+gap(r,c)+'</span>':'<span class="dash">—</span>'}</td>
  ${mode==='board'?'':`<td class="muted" title="${h(r.updatedAt)}">${dateText(r.updatedAt)}${byline(r.updatedBy)}</td>`}
- <td class="muted">${['github','local'].includes(mode)?`<button class="link" data-locations="${r.id}" title="查看计算目录与结果位置">${icon('folder',16)}位置</button>`:icon('right',16)}</td></tr>`).join('')}</tbody></table>${rows.length?'':'<div class="empty">没有匹配的组分。<button class="link" id="clearFilters">清空筛选</button></div>'}`
+ <td class="muted"><div class="row-actions">${['github','local'].includes(mode)?`<button class="link" data-locations="${r.id}" title="查看计算目录与结果位置">${icon('folder',16)}位置</button>`:icon('right',16)}
+ ${writable?`<button class="link remove" data-remove="${r.id}" aria-label="删除组分 ${r.id}">${icon('trash',15)}删除</button>`:''}</div></td></tr>`).join('')}</tbody></table>${rows.length?'':'<div class="empty">没有匹配的组分。<button class="link" id="clearFilters">清空筛选</button></div>'}`
  $('#count').textContent=rows.length
 }
 export function renderAnalysis(c,rows,axis){
