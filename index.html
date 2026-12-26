@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>HEPS₃ · 计算追踪</title>
 <link href="./logo.svg" rel="icon">
-<link rel="stylesheet" href="./style.css?v=4">
-<script type="module" src="./js/app.js?v=4"></script>
+<link rel="stylesheet" href="./style.css?v=5">
+<script type="module" src="./js/app.js?v=5"></script>
 </head>
 <body>
 <header><div class="shell bar">
 <a href="#top" class="brand"><img src="./logo.svg" width="36" height="36" alt=""><b>HEPS<sub>3</sub></b><span>计算追踪</span></a>
-<nav><a href="#top" class="active">计算总览</a><a href="#analysis">数据分析</a></nav>
+<nav><a href="#top" class="active">计算总览</a><a href="#workshop">晶格工坊</a><a href="#analysis">数据分析</a></nav>
 <div class="actions"><button id="theme" class="icon plain" aria-label="切换深色模式"></button><button class="btn" id="source">数据源</button></div>
 </div></header>
 <main id="top" class="shell">
@@ -37,6 +37,14 @@
   </section>
   <footer><span>HEPS₃ · CP2K</span><span id="foot"></span></footer>
 </main>
+<section hidden id="workshop" aria-label="晶格工坊">
+  <div class="shell workshop-bar">
+    <span id="workshopBatch"></span>
+    <span class="muted" id="workshopNote"></span>
+    <a href="#top" class="link">返回总览 ↗</a>
+  </div>
+  <iframe title="晶格工坊 · CP2K 结构转换" id="converter" sandbox="allow-scripts allow-downloads" referrerpolicy="no-referrer"></iframe>
+</section>
 <dialog id="dialog" aria-labelledby="modalTitle"></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>请开启 JavaScript，并通过本地启动器或 GitHub Pages 打开本网页。</noscript>

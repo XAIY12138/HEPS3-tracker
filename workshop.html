@@ -1,0 +1,1624 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#86d8f5">
+<title>晶格工坊 · CP2K 结构转换</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23183148' d='M4 0h8v2h2v2h2v6h-2v2h-2v2h-2v2H6v-2H4v-2H2v-2H0V4h2V2h2z'/%3E%3Cpath fill='%2334d5bb' d='M5 2h6v2h2v2h1v3h-2v2h-2v2H6v-2H4V9H2V6h1V4h2z'/%3E%3C/svg%3E">
+<style>*{box-sizing:border-box}
+:root{--ink:#162e46;--paper:#fff9e8;--cream:#ffedbd;--green:#116454;--line:#dccca7;--muted:#4a6370;--shadow:#34485d;--edge:polygon(0 7px,4px 7px,4px 4px,7px 4px,7px 0,calc(100% - 7px) 0,calc(100% - 7px) 4px,calc(100% - 4px) 4px,calc(100% - 4px) 7px,100% 7px,100% calc(100% - 7px),calc(100% - 4px) calc(100% - 7px),calc(100% - 4px) calc(100% - 4px),calc(100% - 7px) calc(100% - 4px),calc(100% - 7px) 100%,7px 100%,7px calc(100% - 4px),4px calc(100% - 4px),4px calc(100% - 7px),0 calc(100% - 7px));font:15px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif;color:var(--ink)}
+body,h1,h2,h3,p{margin:0}body{background:#94dbf0;min-width:300px}
+canvas{display:block;image-rendering:pixelated}#view{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+[hidden],.hidden{display:none!important}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+button,input,textarea{font:inherit;color:inherit}
+button{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;font-weight:700;border:0;padding:0;background:none;transition:transform .12s,filter .12s}
+button:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #2465b7;outline-offset:3px}
+button:hover{filter:brightness(1.045);transform:translateY(-1px)}
+button:active{transform:translateY(2px)}button:disabled{opacity:.52;cursor:wait}
+code,pre,.subtitle,.brand,.mono,footer{font-family:Consolas,"Courier New",monospace}
+[data-icon]{flex:none;display:inline-flex;vertical-align:middle;align-items:center}
+[data-icon] svg{width:18px;height:18px;shape-rendering:crispEdges;fill:currentColor}
+.stage{position:relative;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:76px 22px 84px}
+header,footer{position:absolute;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:0 clamp(18px,3vw,54px)}
+header{top:24px}.brand{display:flex;align-items:center;gap:10px;font-size:21px;letter-spacing:1px;font-weight:1000;text-shadow:0 2px #ccfaff}
+.brand svg{width:36px;height:36px}
+.tiny,.small,.action,.green,.close{border:2px solid var(--ink);box-shadow:0 3px var(--ink),inset 0 2px #fffef2,inset 0 -3px #e1ce9d;background:var(--paper);padding:6px 13px 8px;border-radius:4px;line-height:1.45;font-size:14px;white-space:nowrap}
+.tiny{padding:7px 14px 8px}.tiny svg{width:20px;height:20px}
+main{width:min(706px,100%);text-align:center;min-width:0}
+#title{margin:auto;width:min(344px,80%);height:auto;filter:drop-shadow(0 4px 0 #38658838)}
+.subtitle{display:flex;align-items:center;justify-content:center;gap:12px;font-size:17px;font-weight:900;color:#173a55;letter-spacing:1.3px;line-height:1.2;margin:10px 0 26px;text-shadow:0 2px 0 #e3ffff}
+.subtitle i{width:6px;height:6px;background:#286185;box-shadow:0 2px #d3ffff}
+.subtitle>span:first-of-type{border-left:2px solid #357296;padding-left:12px}.subtitle svg{width:23px;height:18px}
+.panel{background:var(--paper);border:4px solid var(--ink);box-shadow:0 6px 0 #25394f,0 12px 0 #18385344,inset 0 0 0 3px #f0dcaa;text-align:left;border-radius:9px;min-width:0}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:3px solid var(--ink);background:#ffce6b;box-shadow:inset 0 3px #ffec9d,inset 0 -4px #f1aa4b;border-radius:5px 5px 0 0;padding:10px 20px 11px;min-height:51px}
+h2{font-size:18px;line-height:1.4;display:flex;gap:10px;align-items:center;letter-spacing:1px}
+.bar svg{width:24px;height:24px}.privacy{font-weight:700;font-size:13px;display:flex;align-items:center;gap:8px}
+.led{display:inline-block;width:12px;height:12px;background:#3ec977;border:2px solid var(--ink);box-shadow:inset 2px 2px #9af298}
+.pad{padding:21px 23px 18px}
+#drop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-height:253px;padding:22px 18px 25px;cursor:pointer;background-color:#ecf9ee;background-image:linear-gradient(#237d7e0b 1px,transparent 1px),linear-gradient(90deg,#237d7e0b 1px,transparent 1px);background-size:18px 18px;background-position:center;border:2px dashed #4f918d;border-radius:3px;text-align:center}
+#drop:hover{background-color:#ddf7e9;border-color:#186a62}
+.folder{width:112px;max-width:40%;pointer-events:none}
+.folder canvas{width:100%;height:auto;transition:transform .18s}#drop:hover canvas{transform:translateY(-4px)}
+h3{font-size:22px;letter-spacing:.4px;line-height:1.45}h3 code{color:#087264;font-size:1.1em;letter-spacing:0}
+.intro p{font-size:14px;color:var(--muted);margin-top:3px}
+.action,.green{background:#57dcc1;box-shadow:0 3px var(--ink),inset 0 3px #a3ffdc,inset 0 -4px #28ad9e}
+.action{font-size:17px;padding:10px 31px 12px;gap:10px;margin-top:8px;border-width:3px;box-shadow:0 4px var(--ink),inset 0 3px #a3ffdc,inset 0 -5px #28ad9e}
+.action svg{width:21px;height:21px}.templateRow{display:flex;align-items:center;gap:13px;margin:18px 1px 14px}
+.templateImg svg{width:32px;height:40px}
+.templateTitle{flex:1;min-width:0}.templateTitle strong{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;font-family:Consolas,"Microsoft YaHei UI",monospace}
+.label{font-size:13px;color:var(--muted);font-weight:700;display:flex;align-items:center;gap:8px;margin-bottom:3px}
+#sourceTag{font-size:11px;color:#185854;background:#cdf0da;padding:0 6px;border:1px solid #8abfae;border-radius:2px}
+.notice{display:flex;justify-content:flex-start;text-align:left;background:#f9edcf;gap:8px;padding:8px 11px;width:100%;font-size:13px;color:#745123;font-weight:600;line-height:1.5}
+.notice span:nth-child(2){flex:1}.notice svg{width:16px;height:16px}.notice [data-icon=next] svg{width:12px}
+.hint{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:13px;font-weight:700;line-height:20px;margin-top:23px;padding:4px 12px;color:#163e45;background:#e1f8d5ed;border:2px solid #315350;border-radius:5px;box-shadow:0 2px #294e51aa}
+.hint svg{width:16px;height:16px}
+footer{bottom:13px;pointer-events:none;font-size:12px;font-weight:bold;letter-spacing:2px;color:#edffdb;text-shadow:1px 2px #132d45;opacity:.85}footer span:first-child{visibility:hidden}
+#drop.compact{flex-direction:row;min-height:0;padding:11px 16px 15px;gap:12px;text-align:left}
+.compact .intro{flex:1}.compact h3{font-size:17px}.compact .intro p{font-size:12px}.compact .action{margin:0;padding:7px 14px 9px;font-size:14px;border-width:2px}.compact .folder{width:62px}
+#results{margin:18px 0 0;padding-bottom:17px;border-bottom:2px solid var(--line)}
+.batch{display:flex;gap:14px;align-items:center;margin-bottom:12px;flex-wrap:wrap}.batch strong{margin-right:auto}
+.link{color:#1e635e;text-decoration:underline;text-underline-offset:4px;font-size:14px}
+#list{max-height:48vh;overflow:auto;overscroll-behavior:contain;display:grid;gap:10px}
+.file{background:#fffefa;border:2px solid #b9d5c3;border-left:5px solid #309683;padding:11px 12px 13px;min-width:0}
+.file.error{border-color:#e88463;background:#fff2de}
+.fileHead,.fileBtns,.row,.dialogActions,.fileInfo{display:flex;align-items:center;gap:10px}
+.fileHead strong{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.remove{width:25px;height:25px;flex:none}.remove:hover{background:#ffe1be}
+.fileInfo{font-size:13px;flex-wrap:wrap;gap:6px;color:#14615a;margin:3px 0 9px;overflow-wrap:anywhere}
+.fileBtns{flex-wrap:wrap;gap:8px}.fileBtns .small{font-size:13px;padding:5px 10px 7px}.fileBtns .green{margin-left:auto}
+.fileOutput{font:14px/1.5 Consolas,monospace;overflow-wrap:anywhere;color:#264762;margin:5px 0}
+.warn,.tip,.err{font-size:13px;color:#924925;overflow-wrap:anywhere;margin-top:7px}
+.err{color:#a33c27;margin:7px 0}.tip{padding:9px 12px;background:#ffedc6;border-left:4px solid #e3a043}
+dialog.panel{padding:0;width:min(650px,94vw);max-height:88vh;max-height:88dvh;margin:auto;color:var(--ink)}
+dialog::backdrop{background:#0c2b4e94}dialog .bar{position:sticky;top:0;z-index:1}.close{padding:4px;margin:-3px -4px -1px 0}.close svg{width:16px;height:16px}
+#body{padding:20px 24px 24px;overflow-wrap:anywhere}#body p,#body ul{margin:6px 0 15px}#body ul{padding-left:20px}#body li{margin:6px 0}#body h3{font-size:16px;margin:14px 0 6px}#body h3:first-child{margin-top:0}
+#body label{display:block;margin-bottom:12px;font-weight:bold}#body small{display:block;color:#486374;font-weight:400}
+input,textarea{min-width:0;width:100%;border:2px solid #7c9996;background:#fffdf7;padding:8px;margin-top:4px;border-radius:2px;font:14px/1.55 Consolas,monospace}
+textarea{resize:vertical;min-height:75px}
+.dialogActions{justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-top:17px}
+#paths.customPaths{background:#cefae8;box-shadow:0 3px var(--ink),inset 0 2px #ebfff8,inset 0 -3px #78cdac}
+#body .pathIntro,.pathHint{font-size:14px;line-height:1.6;color:#3d5764}
+#body .pathIntro{margin:0 0 11px}
+.pathHint{border-left:4px solid #46bc9e;background:#e0f5e6;padding:7px 10px;font-size:13px}
+.bulkPath{margin-bottom:13px;padding:7px 10px;background:#f8edce;color:#715020}
+.bulkPath summary{font-weight:700;cursor:pointer;font-size:14px}
+.bulkPath input{flex:1;margin-top:0}.bulkPath .row{padding:8px 0 3px;gap:8px}
+#body .pathField{margin:0 0 11px;font-size:14px}
+.pathField input{margin-top:2px;background:white;padding:7px 9px}
+.pathField input[aria-invalid=true]{border-color:#bd3c1e;outline-color:#bd3c1e}
+.pathField .keyword{font-size:12px;display:inline-block;margin-left:9px;color:#526a75;font-weight:400}
+.pathField small{margin-top:3px}
+.pathActions .link{margin-right:auto}
+.bulkPath .err:empty,.pathHint+.err:empty{display:none}
+pre{font-size:13px;background:#1a3248;color:#dcfff0;padding:13px;overflow:auto;max-height:38vh;line-height:1.55;tab-size:2;white-space:pre}
+dl{display:grid;gap:3px 10px;grid-template-columns:auto 1fr;font-size:14px}dt{font-weight:bold}dd{margin:0;min-width:0;overflow-wrap:anywhere}
+#overlay,#toast{display:flex;align-items:center;justify-content:center;position:fixed;z-index:4;font-weight:bold}
+#overlay{inset:0;background:#144152ad;pointer-events:none}
+#overlay div,#toast{box-shadow:0 4px var(--ink);border:3px solid var(--ink);border-radius:5px;background:var(--paper);padding:16px 22px}
+#overlay div{display:grid;justify-items:center;gap:12px}#overlay b{font-size:22px}
+#toast{bottom:26px;left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;font-size:14px;padding:10px 18px}
+@media(max-height:840px) and (min-width:641px){
+.stage{padding:32px 22px 40px}#title{width:284px}.subtitle{margin:6px 0 18px;font-size:15px}
+#drop:not(.compact){padding:15px 12px 19px;min-height:210px;gap:5px}.folder{width:96px}.bar{min-height:45px;padding:9px 18px}.pad{padding:17px 20px 15px}.templateRow{margin:14px 1px 11px}.hint{margin-top:20px}header{top:17px}
+}
+@media(max-width:900px){main{width:min(624px,100%)}.stage{padding-top:76px}.brand{font-size:17px}.brand svg{width:30px;height:30px}}
+@media(max-width:640px){
+header{top:16px}.stage{padding:76px 13px 69px}.tiny,.small{padding:6px 9px 8px;font-size:13px;gap:5px}#title{width:min(262px,85%)}
+.subtitle{gap:8px;font-size:13px;margin:7px 0 19px}.subtitle>span:first-of-type{padding-left:8px}.subtitle i{width:4px;height:4px}
+.bar{padding:10px 13px;min-height:46px}h2{font-size:16px}.pad{padding:14px}.folder{width:94px}
+#drop{padding:20px 6px 24px;min-height:233px}.intro p{font-size:12px}h3{font-size:19px}
+.templateRow{gap:8px;margin:15px 0 12px}.templateImg svg{width:23px;height:32px}.templateTitle strong{font-size:13px}
+.templateRow .small span{display:none}.notice{padding:8px 7px;font-size:12px}
+.compact .folder,.compact .intro p{display:none}#drop.compact{padding:12px 9px 14px;gap:6px}.compact h3{font-size:14px}.compact .action{padding:6px 9px 9px;font-size:13px}
+#body{padding:17px}#body .dialogActions .small{white-space:normal}.hint{font-size:12px}.file{padding:8px 8px 12px}.fileBtns .small{padding:5px 8px 7px;font-size:12px}.fileBtns .small svg{display:none}
+}
+@media(max-width:490px){
+.templateRow{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-bottom:17px}
+.templateImg{display:none}.templateTitle{grid-column:1/-1}
+.templateTitle .label{float:left;margin:0 11px 0 0;line-height:20px}
+.templateRow .small span{display:inline-flex}.templateRow .small{gap:7px}
+.pathField .keyword{font-size:10px;margin-left:5px}
+.pathActions{gap:8px}.pathActions .link{font-size:12px}
+.notice{font-size:11px;gap:4px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}
+.modes button{font-size:15px;min-height:42px;gap:10px;border:2px solid var(--ink);border-radius:4px;box-shadow:0 3px var(--ink),inset 0 2px #fffef2,inset 0 -3px #e1ce9d;background:#fff4d2}
+.modes b,.count{font:900 14px/1.4 Consolas,monospace;padding:0 5px;border:1px solid currentColor;border-radius:2px}
+.modes [aria-pressed=true]{background:#61dfc3;box-shadow:0 3px var(--ink),inset 0 3px #a3ffdc,inset 0 -4px #28ad9e}
+.modes [aria-pressed=true] b,.count{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.count{font-size:12px}
+#drop:not(.compact){min-height:218px;padding-block:16px;gap:6px}
+.fileInfo .link{font-size:13px;color:var(--green);text-decoration:underline;text-underline-offset:3px}
+@media(min-width:901px) and (max-height:840px){
+ #drop:not(.compact){padding-block:11px 15px;min-height:184px;gap:3px}
+ .folder{width:86px}.modes{margin-bottom:14px}.modes button{min-height:37px}
+}
+@media(max-width:520px){
+ .modes{gap:8px;margin-bottom:14px}.modes button{font-size:13px;gap:5px;min-height:37px}
+ .modes b{font-size:12px;padding:0 3px}#body dl{grid-template-columns:minmax(54px,auto) minmax(0,1fr)}
+ .count{font-size:11px;padding:0 3px}.subtitle{letter-spacing:.7px}
+}
+@media(max-width:365px){.modes button:has(.count:not([hidden])) b{display:none}.fileBtns{gap:6px}.fileBtns .small{padding-inline:6px}}
+@media(min-width:901px) and (max-width:1040px){.stage{padding-top:70px}}
+.setup{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:14px;font-weight:700;margin:0 0 14px}
+.setup>span{color:var(--muted)}
+.choices{display:inline-flex;border:2px solid var(--ink);border-radius:4px;background:#fffdf4}
+.choices button{min-height:31px;padding:4px 14px;gap:6px;font-size:14px}
+.choices button+button{border-left:2px solid var(--ink)}
+.choices button[aria-pressed=true]{color:#fffdf2;background:var(--ink)}
+.choices button:before{content:"";width:7px;height:7px;background:var(--line)}
+.choices button[aria-pressed=true]:before{background:#61dfc3}
+.setup select{min-height:35px;padding:4px 7px;font:700 14px Consolas,monospace;color:var(--ink);border-radius:4px;border:2px solid var(--ink);background:var(--cream);cursor:pointer}
+.setup select:focus-visible{outline:3px solid #2465b7;outline-offset:3px}
+@media(max-width:560px){
+ .setup{gap:7px;margin-bottom:11px;font-size:13px}
+ .choices button{font-size:13px;padding:4px 9px;gap:5px}
+ .setup select{font-size:13px;flex-grow:1;max-width:100%}
+}
+@media(max-width:365px){.choices button{padding:4px 6px}.choices button:before{display:none}}
+</style>
+</head>
+<body>
+<canvas id="view" aria-hidden="true"></canvas>
+<div class="stage">
+<header>
+  <div class="brand"><span data-icon="gem"></span><span>PROJECT Y</span></div>
+  <button class="tiny" id="showHelp"><span data-icon="book"></span>使用说明</button>
+</header>
+<main>
+  <h1><span class="sr">晶格工坊</span><canvas id="title" aria-hidden="true"></canvas></h1>
+  <div class="subtitle"><i></i>CP2K<span id="from">VASP</span><span data-icon="arrow"></span><span id="to">CELL OPT</span><i></i></div>
+  <section class="panel" aria-label="CP2K 结构转换">
+    <div class="bar"><h2><span data-icon="cube"></span>结构转换器</h2>
+      <div class="privacy"><span class="led"></span>本地处理</div>
+    </div>
+    <div class="pad">
+      <div class="modes" role="group" aria-label="计算阶段">
+        <button id="modeOpt" aria-pressed="true"><b>01</b>结构优化<span class="count" hidden></span></button>
+        <button id="modeHse" aria-pressed="false"><b>02</b>HSE DOS<span class="count" hidden></span></button>
+      </div>
+      <div class="setup" id="spinPanel" role="group" aria-label="初始磁矩">
+        <span>初始磁矩</span>
+        <div class="choices">
+          <button id="spinDefault" aria-pressed="true">CP2K 默认</button>
+          <button id="spinSeed" aria-pressed="false">逐位分配 · 方案 B</button>
+        </div>
+      </div>
+      <p id="seedInfo" class="tip" hidden></p>
+      <div class="setup" id="clusterPanel" role="group" aria-label="计算集群">
+        <span>计算集群</span>
+        <select aria-label="计算节点" id="station"><option value="">模板路径</option></select>
+        <span id="pathInfo" class="tip">可在路径设置中指定基组</span>
+
+      </div>
+      <input type="file" id="files" class="hidden" multiple accept=".restart,.bak-1,.bak-2,.bak-3,.txt">
+      <div id="drop">
+        <div class="folder"><canvas width="64" height="48" id="folderIcon" aria-hidden="true"></canvas></div>
+        <div class="intro">
+          <h3>拖入 <code id="ext">.vasp</code> 文件</h3>
+          <p id="intro">自动计算多重度，支持批量转换</p>
+        </div>
+        <button class="action" id="browse"><span data-icon="upload"></span><span id="pickText">选择文件</span></button>
+      </div>
+      <section id="results" aria-label="转换结果" hidden>
+        <div class="batch">
+          <strong id="counter" aria-live="polite"></strong>
+          <button class="link" id="clear">清空</button>
+          <button class="small" id="registerAll" hidden>批量登记</button>
+          <button class="small green" id="getZip"><span data-icon="box"></span>打包下载</button>
+        </div>
+        <div id="list"></div>
+        <p id="duplicates" class="tip" hidden></p>
+      </section>
+      <div class="templateRow">
+        <span class="templateImg" data-icon="doc"></span>
+        <div class="templateTitle">
+          <div class="label">计算模板 <span id="sourceTag">内置</span></div>
+          <strong id="templateName"></strong>
+        </div>
+        <button class="small" id="swap"><span data-icon="swap"></span>切换模板</button>
+        <button class="small" id="paths"><span data-icon="folder"></span>路径设置</button>
+      </div>
+      <button id="inspect" class="notice"><span data-icon="info"></span><span id="meta"></span><span data-icon="next"></span></button>
+    </div>
+  </section>
+  <div class="hint" id="hint"><span data-icon="lock"></span><span>文件仅在浏览器内转换，不会上传</span></div>
+</main>
+<footer><span>PROJECT Y · KerwinHalf</span><span>HEPS₃</span></footer>
+</div>
+<div id="overlay" hidden><div><span data-icon="upload"></span><b>松开以添加文件</b><span>.vasp、.restart 或单个 .inp 模板</span></div></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="modal" class="panel">
+  <div class="bar"><h2 id="modalTitle"></h2><button class="close" title="关闭" aria-label="关闭窗口" id="close"><span data-icon="close"></span></button></div>
+  <div id="body"></div>
+</dialog>
+<input class="hidden" id="template" type="file" accept=".inp">
+<noscript>请允许浏览器运行 JavaScript 后再打开晶格工坊。</noscript>
+<script>// 全部插画按整数像素绘制。背景使用固定种子，离线打开时无需图片、字体或网络。
+(() => {
+"use strict";
+const $=id=>document.getElementById(id);
+let ctx;
+function R(x,y,w,h,c){
+  ctx.fillStyle=c;ctx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h));
+}
+function line(x,y,u,v,c,r=1){
+ const n=Math.max(1,Math.ceil(Math.max(Math.abs(u-x),Math.abs(v-y))));
+ for(let i=0;i<=n;i++) R(x+i*(u-x)/n,y+i*(v-y)/n,r,r,c);
+}
+function poly(points,c){
+ const yy=points.map(p=>p[1]);
+ for(let y=Math.ceil(Math.min(...yy));y<Math.max(...yy);y++){
+  const xs=[];
+  points.forEach(([ax,ay],i)=>{
+   const [bx,by]=points[(i+1)%points.length];
+   if((ay<=y&&by>y)||(ay>y&&by<=y))xs.push(ax+(bx-ax)*(y-ay)/(by-ay));
+  });
+  xs.sort((a,b)=>a-b);
+  for(let j=0;j+1<xs.length;j+=2)R(xs[j],y,Math.max(1,xs[j+1]-xs[j]),1,c);
+ }
+}
+const ink='#172e49';
+function spark(x,y,c='#fffcd7',s=1){
+ R(x-2*s,y,s*5,s,c);R(x,y-2*s,s,s*5,c);R(x,y,s,s,'#ffffff');
+}
+function title(){
+ const a=$('title'); a.width=122;a.height=32;ctx=a.getContext('2d');
+ let ox=4,oy=3,col=ink;
+ function b(x,y,w=2,h=2){R(x+ox,y+oy,w,h,col)}
+ function box(x,y,w,h){b(x,y,w);b(x,y,3,h);b(x+w-3,y,3,h);b(x,y+h-2,w)}
+ function glyphs(x,y,c){
+  col=c;oy=y;ox=x;
+  box(4,0,16,11);b(6,4,11,2);box(0,13,11,11);box(13,13,11,11);b(1,17,9,2);b(14,17,9,2);
+  ox+=30;
+  b(0,5,10,3);b(4,0,3,24);b(3,8,2,5);b(2,11,2,4);b(1,13,2,4);b(0,15,2,3);b(7,9,2,3);b(8,11,2,2);
+  b(14,0,3,3);b(13,2,10,2);b(12,3,3,3);b(10,5,3,2);b(20,3,3,3);b(19,5,3,2);b(17,7,3,2);b(13,6,3,2);b(15,8,3,2);b(13,10,3,2);b(10,11,4,2);b(17,9,3,2);b(19,10,3,2);b(21,11,3,2);box(11,15,12,9);
+  ox+=30;b(1,2,21,3);b(10,4,4,17);b(0,20,24,3);
+  ox+=30;b(3,1,3,17);b(0,7,9,3);b(0,17,5,3);b(4,16,3,3);b(6,15,3,3);b(14,0,4,4);b(10,4,14,3);b(13,6,3,9);b(14,10,9,3);b(20,11,3,11);b(17,21,5,3);b(12,14,3,4);b(11,17,3,3);b(10,19,3,3);b(8,21,3,3);
+ }
+ for(let y=0;y<=5;y++)for(let x=-1;x<=1;x++)glyphs(4+x,y+1,ink);
+ glyphs(4,3,'#f8ad43');glyphs(4,2,'#fffde0');
+}
+function folder(){
+ ctx=$('folderIcon').getContext('2d');
+ R(10,42,42,2,'#b2d6c2');R(14,44,34,1,'#cce6d9');
+ R(8,12,47,28,ink);R(10,10,18,4,ink);R(28,12,3,3,ink);R(6,14,5,24,ink);R(10,38,43,4,ink);
+ R(9,15,43,21,'#df8b40');R(11,12,15,2,'#f9b447');R(8,15,3,21,'#ffce59');R(10,14,18,2,'#ffdb6b');
+ R(17,6,29,26,ink);R(19,4,20,4,ink);R(39,6,3,4,ink);
+ R(19,7,19,21,'#fcf9dc');R(21,11,23,16,'#fcf9dc');R(38,9,3,2,'#a2dbed');R(20,10,13,2,'#97cccd');
+ R(21,15,18,2,'#86b4c4');R(21,19,11,2,'#86b4c4');
+ R(34,12,9,13,ink);R(31,15,15,10,ink);R(28,18,21,5,ink);
+ R(36,14,5,10,'#4ae3c2');R(33,17,11,4,'#52ecc7');R(30,20,17,1,'#84ffda');R(36,14,2,7,'#acffda');
+ R(13,24,45,17,ink);R(11,26,3,13,ink);R(55,26,5,7,ink);R(15,40,40,2,ink);
+ R(14,26,43,7,'#ffe796');R(13,28,43,11,'#ffbf47');R(12,32,2,6,'#ffe484');R(55,28,2,4,'#ffc13e');R(14,37,41,3,'#ed933d');R(15,36,40,2,'#ffab35');R(18,29,12,2,'#ffea99');
+ R(41,30,10,4,'#fff9d5');R(43,31,6,1,'#d58d44');
+ spark(5,7,'#f4a526');spark(56,11,'#1caf97');R(1,22,2,2,'#65cfb2');R(60,17,2,2,'#ffb532');
+}
+function world(){
+ const canvas=$('view'), width=innerWidth,height=innerHeight;
+ const scale=Math.max(2,Math.min(4,Math.round(width/455)));
+ const w=canvas.width=Math.ceil(width/scale),h=canvas.height=Math.ceil(height/scale);
+ ctx=canvas.getContext('2d');
+ let seed=185;
+ const rnd=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296};
+ const roll=n=>Math.floor(rnd()*n);
+ const sky=Math.round(h*.55);
+ const gradient=ctx.createLinearGradient(0,0,0,sky);
+ ['#62bced','#87d7f6','#b3edee','#fff4c4'].forEach((c,i)=>gradient.addColorStop(i/3,c));
+ R(0,0,w,h,gradient);
+ for(let i=0;i<w/13;i++){
+  let x=roll(w),y=roll(sky*.63);if(i%5===0)spark(x,y,'#ecfffd');else R(x,y,1,1,'#d4fafa');
+ }
+ function cloud(x,y,s=1){
+  const bases=[[-41,0,77,3],[-36,-4,63,5],[-28,-8,48,6],[-22,-13,17,7],[-17,-15,9,4],[-9,-17,27,12],[-4,-22,20,10],[1,-25,11,4],[15,-14,12,12],[24,-9,9,8],[30,-5,7,6],[34,-2,8,4]];
+  for(const [u,v,l,t] of bases)R(x+u*s,y+v*s,l*s,Math.ceil(t*s),'#fffbe6');
+  for(const [u,v,l,t] of [[-37,2,73,2],[-27,-1,49,4],[-17,-5,23,5],[2,-8,14,10],[7,-12,8,5],[14,-6,9,6],[21,-2,12,3],[-45,5,10,1],[41,0,9,2],[-53,2,7,1]])
+   R(x+u*s,y+v*s,l*s,Math.ceil(t*s),'#d4f1f3');
+ }
+ cloud(8,h*.26,1.4);cloud(w-3,h*.20,1.24);cloud(w*.24,h*.18,.61);cloud(w*.74,h*.29,.7);
+ cloud(w*.10,h*.43,1.4);cloud(w*.9,h*.42,1.42);
+ for(let i=0;i<w/8;i++) R(roll(w),sky-roll(sky*.25),4+roll(21),1,'#fffae7');
+ function bird(x,y){R(x,y,2,1,'#407ea0');R(x+2,y+1,2,1,'#407ea0');R(x+4,y,2,1,'#407ea0')}
+ bird(w*.14,sky*.46);bird(w*.14+9,sky*.46-4);bird(w*.81,sky*.51);
+ // 远山和雪脊
+ function mountain(x,y,r,lit,dark,snow){
+  const p=(a,b)=>[x+a*r,y+b*r];
+  poly([p(-1.32,1.15),p(-.8,.55),p(-.66,.5),p(-.45,.28),p(-.29,.24),p(-.09,.03),p(0,0),p(.13,.03),p(.38,.34),p(.46,.35),p(.78,.72),p(1.1,.84),p(1.44,1.35),p(1.45,2),p(-1.32,2)],lit);
+  poly([p(0,0),p(.13,.03),p(.38,.34),p(.46,.35),p(.78,.72),p(1.1,.84),p(1.44,1.35),p(.56,1.47),p(.12,.86),p(.23,.92),p(.1,.62),p(.05,.62),p(-.1,.43),p(.02,.4),p(-.08,.21)],dark);
+  poly([p(-.66,.5),p(-.45,.28),p(-.29,.24),p(-.09,.03),p(0,0),p(.13,.03),p(.38,.34),p(.46,.35),p(.65,.59),p(.37,.44),p(.25,.35),p(.29,.51),p(.06,.22),p(.02,.28),p(-.09,.16),p(-.23,.39),p(-.22,.29),p(-.4,.4),p(-.31,.29)],snow);
+  poly([p(.04,.02),p(.13,.03),p(.38,.34),p(.23,.24),p(.25,.35),p(.06,.22)],'#c6e7ef');
+  for(let i=0;i<13;i++){const a=-rnd()*.62-.08,b=.45+rnd()*.45;line(x+a*r,y+b*r,x+(a-.13)*r,y+(b+.12)*r,lit==='#8ebedc'?'#a6dbe5':'#87c3dd')}
+ }
+ for(let i=0;i<8;i++)mountain(w*i/7,sky-18-roll(16),36,'#8ebedc','#799dc9','#e1f4ef');
+ mountain(w*.125,sky-h*.215,h*.225,'#73afd3','#568bbb','#fffceb');
+ mountain(w*.91,sky-h*.255,h*.28,'#73afd3','#568bbb','#fffceb');
+ const water=Math.floor(.687*h);
+ function pine(x,y,H,shade,light,hi){
+  x=Math.floor(x);y=Math.floor(y);H=Math.round(H);
+  R(x-1,y-H+2,3,H,shade);
+  for(let j=0;j<5;j++){
+   const len=Math.ceil((.095+.038*j)*H),bottom=Math.round(y-H*(.7-.155*j));
+   const top=Math.round(bottom-(.3+j*.012)*H);
+   for(let ty=top;ty<bottom;ty++){
+    const d=(ty-top)/(bottom-top);
+    const b=Math.floor(len*d*(.8+.2*d));const f=d>.7?roll(2):0;
+    R(x-b-f,ty,b*2+1+f,1,shade);R(x-b-f,ty,b+roll(3),1,light);
+    if(hi&&ty<bottom-3)R(x-b-f,ty,Math.max(1,Math.floor(b*(.33+rnd()*.3))),1,hi);
+   }
+   R(x-len+1,bottom,2*len-1,1,shade);
+  }
+ }
+ for(let k=0;k<3;k++){
+   const col=['#5ab3be','#37999e','#237584'][k];
+   for(let i=0;i<w;i++){
+     let y=Math.floor(water-(h*(.16-.05*k))*(.69+.25*Math.sin(i*.059+k*2)+.20*Math.cos(i*.034+k*1.49)))-roll(3);
+     R(i,y,1,h-y,col);
+     if(i%3===0)pine(i,y+2,roll(6)+4,col,col);
+   }
+ }
+ const lake=ctx.createLinearGradient(0,water,0,h);
+ ['#94efde','#42c4d4','#328ab1'].forEach((c,i)=>lake.addColorStop(i/2,c));
+ R(0,water,w,h-water,lake);
+ for(let n=0;n<w*1.4;n++){const x=roll(w),y=water+roll(h-water);R(x,y,2+roll(11),1,['#c9ffe2','#8aebe2','#279fb7','#5fc9c9'][roll(4)])}
+ for(let k of [0,1]){
+  const side=k?w:0,dir=k?-1:1;
+  for(let a=0;a<33;a++){
+   const x=side+dir*(roll(w*.17)),y=water+Math.sin(a)*2;
+   pine(x,y,10+roll(20),'#205574','#277e7b','#48a175');
+  }
+  R(k?w*.8:0,water,w*.2,2,'#215877');
+ }
+ const base=Math.floor(.79*h);
+ // 林地与右侧天文台
+ const pad=Math.min(w*.155,76);
+ for(let i=0;i<15;i++){
+  const x=roll(pad),v=17+roll(26);
+  pine(x,base+6,v,'#164763','#176865','#389575');
+  pine(w-roll(pad*.8),base+4,18+roll(24),'#164763','#176865','#389575');
+ }
+ pine(4,base+10,Math.min(h*.36,86),'#143e5b','#17655f','#3d9765');
+ pine(pad*.5,base+5,Math.min(h*.29,74),'#18425a','#207760','#5ba857');
+ function ground(x,y,l){
+  R(x,y,l,h-y,'#344563');
+  for(let z=x;z<x+l;z+=4){
+   let n=roll(8)+4;R(z,y,4,n,'#b7684c');R(z,y+n,4,roll(10),'#715263');R(z,y+1,3,n,'#d58b51');
+  }
+  R(x,y-1,l,5,'#28765b');R(x,y-2,l,4,'#72c843');R(x,y-3,l,2,'#c1e75e');
+  for(let j=0;j<l*.6;j++)R(x+roll(l),y-3,2,1+roll(3),'#94db52');
+ }
+ ground(0,base+2,pad);ground(w-pad,base,pad);
+ function lab(x,y){
+   const a=(u,v,l,t,c)=>R(x+u,y+v,l,t,c);
+   a(-16,-19,33,19,ink);a(-14,-17,29,16,'#fff0be');a(6,-17,9,16,'#d89165');a(10,-14,4,13,'#ad6558');
+   for(let i of [-12,-4,4]){a(i,-13,6,8,ink);a(i+1,-12,4,5,'#379ba5');a(i+1,-12,2,4,'#ffdc6e');a(i+1,-12,4,1,'#ffef94');a(i-1,-5,8,1,'#cd8556')}
+   a(-13,-22,27,5,ink);
+   // 圆顶
+   for(let z=-13;z<1;z++){
+    const b=Math.round(Math.sqrt(14*14-z*z));a(-b-1,z-23,2*b+3,2,ink);
+    a(-b+1,z-23,2*b-1,1,'#347887');a(-b+1,z-23,b+(z<-7?4:2),1,'#3cb9b2');a(-b+2,z-23,Math.ceil(b*.45),1,'#98ebcb');
+   }
+   a(-18,-23,37,5,ink);a(-17,-22,35,2,'#5cd4bc');a(-17,-21,21,1,'#c2f4cf');
+   for(let z=0;z<12;z++){a(-z*1.13-4,-29-z,8,5,ink);a(-z*1.13-3,-28-z,5,3,'#72859a');a(-z*1.13-3,-28-z,3,1,'#e0edce')}
+   for(let z=0;z<=6;z++){a(-20+z,-40+z,6,3,ink);a(-19+z,-40+z,3,1,'#feac53')}
+   a(9,-46,1,15,ink);a(10,-45,8,5,'#e95941');a(10,-45,8,1,'#ffaf54');a(18,-44,3,4,'#bd4347');a(18,-41,4,2,'#e95941');
+   a(-19,-2,39,2,ink);a(-18,-3,37,1,'#f1bc75');
+ }
+ if(pad>40)lab(w-pad*.53,base-3);
+ // 前景草坡
+ const levels=[];
+ for(let x=0;x<w;x++){
+  const u=x/w;const y=levels[x]=Math.floor(h*(.96-.105*Math.pow(Math.abs(u-.5)*2,2)) + Math.sin(x/13)*1.9+Math.sin(x/25)*3);
+  R(x,y,1,h-y,'#195c52');R(x,y,1,12+roll(4),'#349355');R(x,y,1,6+roll(4),'#70bd43');R(x,y-1,1,4,'#addc50');
+  if(roll(3)===0){R(x,y-roll(3),1,3,'#5eb957');R(x,y+9,1,3,'#b7df52')}
+ }
+ for(let i=0;i<w*.53;i++){
+  const x=roll(w),y=levels[x]+roll(16),b=2+roll(6);
+  R(x,y-b,1,b,'#24624d');R(x+1,y-3,2,1,'#3c9444');
+  if(i%3){R(x-1,y-b+1,1,2,'#61ac42');continue}
+  const c=['#fff0c7','#ffc14c','#ff7c60','#eb9def'][roll(4)];
+  R(x-1,y-b,3,1,c);R(x,y-b-1,1,3,c);R(x,y-b,1,1,'#ff9637');
+ }
+ // 前景矿石
+ function crystal(x,y,s){
+  function shape(points,c){poly(points.map(([u,v])=>[x+u*s,y+v*s]),c)}
+  shape([[-5,0],[-7,-12],[-2,-20],[4,-14],[5,-2],[2,1]],ink);
+  shape([[-4,-1],[-6,-12],[-2,-18],[3,-14],[4,-3],[2,0]],'#30b3c0');
+  shape([[-4,-1],[-6,-12],[-2,-18],[-1,-10],[0,-1]],'#79f5d9');
+  shape([[-6,-12],[-2,-18],[-1,-10]],'#ddfff3');
+  shape([[0,-1],[-1,-10],[3,-14],[4,-3],[2,0]],'#257bbc');
+  R(x-4*s,y-11*s,1,5*s,'#fffee1');
+ }
+ for (const d of [-1,1]){
+  const x=Math.floor(w*(d<0?.069:.93)),y=levels[x]+5;
+  crystal(x+8,y+1,.73);crystal(x,y,1.16);crystal(x-9,y+2,.62);spark(x-12,y-16);
+ }
+}
+title();folder();world();
+let raf;window.addEventListener('resize',()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(world)});
+})();
+</script>
+<script>// Read VASP 5 POSCAR data into Cartesian Å. Preserve input order and the
+// original numeric tokens for the unscaled Cartesian files used by HEPS3.
+(() => {
+'use strict';
+const moments=Object.freeze({Mg:0,Mn:5,Fe:4,Co:3,Ni:2,P:0,S:0});
+const valence=Object.freeze({Mg:10,Mn:15,Fe:16,Co:17,Ni:18,P:5,S:6});
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x];
+const cart=(u,cell)=>cell[0].map((_,k)=>u[0]*cell[0][k]+u[1]*cell[1][k]+u[2]*cell[2][k]);
+function need(ok,msg){if(!ok)throw Error(msg)}
+function num(s) {
+ const v=s.replace(/[dD]/g,'e');
+ need(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v)&&Number.isFinite(+v),'无效的 VASP 数值 '+s.slice(0,32));
+ return +v;
+}
+function parseVasp(source,seeded=false) {
+ const lines=source.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').split('\n');
+ function row(i) {
+  const s=lines[i]?.split(/[!#]/)[0].trim();
+  need(s,'第 '+(i+1)+' 行缺失，请检查 POSCAR 格式');
+  return s.split(/\s+/);
+ }
+ const scale=row(1).map(num);
+ need((scale.length===1&&scale[0]!==0)||(scale.length===3&&scale.every(x=>x>0)),'缩放因子应为非零数或三个正数');
+ const orig=[2,3,4].map(i=>row(i));
+ need(orig.every(r=>r.length===3),'晶格矢量需要三行，每行三个数');
+ const raw=orig.map(r=>r.map(num));
+ const vol=dot(raw[0],cross(raw[1],raw[2]));
+ need(Number.isFinite(vol)&&vol>1e-8,'晶胞体积异常，请检查晶格方向或矢量是否共面');
+ const factor=scale.length===1?Array(3).fill(scale[0]<0?Math.cbrt(-scale[0]/vol):scale[0]):scale;
+ const scaled=r=>r.map((x,i)=>num(x)*factor[i]);
+ const cell=orig.map(scaled);
+ const volume=dot(cell[0],cross(cell[1],cell[2]));
+ need(Number.isFinite(volume)&&volume>1e-8&&cell[0][0]>0&&cell[1][1]>0&&cell[2][2]>0&&
+      !cell[0][1]&&!cell[0][2]&&!cell[1][2],'固定 C 的模板要求右手晶胞，A 沿 +X，B 在 XY 平面内');
+ const inverse=cell.map((_,i)=>cross(cell[(i+1)%3],cell[(i+2)%3]).map(x=>x/volume));
+ if(seeded)need(inverse.every(r=>4.2*Math.hypot(...r)<0.5),'晶胞过小，不能按 4.2 Å 的周期近邻规则确定磁序');
+ const elements=row(5), ns=row(6);
+ need(elements.length===7&&new Set(elements).size===7&&elements.every(e=>Object.hasOwn(valence,e)),
+      '请提供含 Mg、Mn、Fe、Co、Ni、P、S 元素行的五元 MPS₃ 结构');
+ need(ns.length===elements.length&&ns.every(n=>/^\d+$/.test(n)&&+n>0&&+n<=5000),'元素计数应为七个正整数');
+ const counts=Object.fromEntries(elements.map((e,i)=>[e,+ns[i]]));
+ const n=ns.reduce((sum,v)=>sum+Number(v),0), nm=n-counts.P-counts.S;
+ need(counts.P===nm&&counts.S===3*nm,'计数不符合 MPS₃，金属、P、S 的数量应为 1 ∶ 1 ∶ 3');
+ if(seeded)need(nm<=512,'金属位点数量超出此近邻算法的适用范围');
+ const names=elements.flatMap(e=>Array(counts[e]).fill(e));
+ let start=7;
+ const selective=/^s/i.test(row(start)[0]);
+ if(selective)start++;
+ const mode=row(start++)[0], direct=/^d(?:irect)?$/i.test(mode);
+ need(direct||/^(?:c(?:artesian)?|k(?:artesian)?)$/i.test(mode),'坐标模式应为 Cartesian 或 Direct');
+ const identity=factor.every(x=>x===1);
+ const tokens=(before,after)=>identity?before.map(x=>x.replace(/[dD]/g,'E')):after.map(String);
+ const sites=[], metals=[], seen=new Set();
+ for(let i=0;i<n;i++) {
+  const line=row(start+i), xyz=line.slice(0,3);
+  need(line.length===(selective?6:3),'坐标第 '+(i+1)+' 行列数不匹配，请核对元素计数和约束标记');
+  if(selective)need(line.slice(3).every(v=>/^T$/i.test(v)),'结构含冻结坐标或无效标记，无法安全转换为全原子优化');
+  const u=direct?xyz.map(num):scaled(xyz);
+  const pos=direct?cart(u,cell):u, frac=direct?u:inverse.map(r=>dot(r,u));
+  need([...pos,...frac].every(Number.isFinite),'坐标转换溢出');
+  const key=frac.map(x=>(Math.round(x*1e7)%1e7+1e7)%1e7).join('/');
+  need(!seen.has(key),'第 '+(i+1)+' 个原子与其他原子周期重合');
+  seen.add(key);
+  const site={e:names[i],i,xyz:direct?pos.map(String):tokens(xyz,pos),frac};
+  sites.push(site);
+  if(!['P','S'].includes(site.e))metals.push(site);
+ }
+ need(!lines.slice(start+n).some(v=>v.trim()&&!/^\s*[#!]/.test(v)),
+      '坐标行数与元素计数不符，或包含速度等附加数据，请核对原文件');
+ return {cell,vectors:cell.map((v,i)=>tokens(orig[i],v)),sites,metals,counts,
+         electrons:names.reduce((sum,e)=>sum+valence[e],0),mode:direct?'Direct':'Cartesian'};
+}
+
+// Reproduce build_review.py for the two reviewed SP_B inputs, including ties.
+// The full metal lattice (including Mg) defines the two sublattices.
+function magneticSeed(model,mult) {
+ const {metals,cell}=model, adj=metals.map(()=>[]), bonds=[];
+ for(let i=0;i<metals.length;i++)for(let j=0;j<i;j++){
+  const u=metals[i].frac.map((v,k)=>v-metals[j].frac[k]);
+  const d=cart(u.map(x=>x-Math.round(x)),cell);
+  if(dot(d,d)<=4.2**2) {
+   adj[i].push(j);adj[j].push(i);
+   if(moments[metals[i].e]&&moments[metals[j].e])bonds.push([j,i]);
+  }
+ }
+ const bad=adj.findIndex(a=>a.length!==3);
+ need(bad===-1,bad===-1?'':'金属位点 '+(metals[bad].i+1)+' 的 4.2 Å 近邻数为 '+adj[bad].length+'，应为 3。请检查晶胞与坐标');
+ const sign=metals.map(()=>0), queue=[0];sign[0]=1;
+ for(const i of queue)for(const j of adj[i]){
+  if(!sign[j]){sign[j]=-sign[i];queue.push(j)}
+  need(sign[j]===-sign[i],'金属近邻无法分成两个反向子晶格，已停止生成');
+ }
+ need(queue.length===metals.length&&sign.reduce((a,b)=>a+b,0)===0,'子晶格不连通或数量不等，无法按方案 B 排列');
+ let spins=metals.map(({e},i)=>sign[i]*moments[e]);
+ const sum=a=>a.reduce((x,y)=>x+y,0);
+ if(sum(spins)<0)spins=spins.map(x=>-x);
+ const initial=sum(spins),target=mult-1;
+ const magnetic=spins.map((_,i)=>i).filter(i=>spins[i]);
+ const cost=ids=>{
+  const s=new Set(ids);
+  return bonds.reduce((v,[i,j])=>v+Number(s.has(i)!==s.has(j)),0);
+ };
+ // For more strongly imbalanced structures, solve the signed subset sum
+ // exactly for the fewest flips. Use the bond count to break equal-cost ties.
+ function adjust(delta) {
+  if(delta===0)return [];
+  let best=null,lost=Infinity;
+  function candidate(ids){const c=cost(ids);if(c<lost){best=ids;lost=c}}
+  for(const i of magnetic)if(spins[i]===delta)candidate([i]);
+  if(best)return best;
+  for(const i of magnetic)for(const j of magnetic)
+   if(i<j&&spins[i]+spins[j]===delta)candidate([i,j]);
+  if(best)return best;
+  const dp=new Map([[0,[]]]);
+  for(const i of magnetic){
+   for(const [s,flips] of [...dp]){
+    const v=s+spins[i],old=dp.get(v);
+    if(!old||flips.length+1<old.length)dp.set(v,[...flips,i]);
+   }
+  }
+  const selected=dp.get(delta);
+  if(!selected)return null;
+  // Swap equivalent signed moments when doing so saves broken magnetic edges.
+  let score=cost(selected);
+  for(let k=0;k<selected.length&&score;k++){
+   const a=selected[k];let pick=a;
+   for(const b of magnetic)if(spins[a]===spins[b]&&!selected.includes(b)){
+    selected[k]=b;
+    const c=cost(selected);
+    if(c<score){pick=b;score=c}
+    selected[k]=a;
+   }
+   selected[k]=pick;
+  }
+  return selected;
+ }
+ need(target<=sum(spins.map(Math.abs)),'多重度超出当前元素的初始磁矩总和');
+ const flips=adjust((initial-target)/2);
+ need(flips,'该多重度无法由当前逐位初始磁矩组合得到，请改用自动或其他允许值');
+ for(const i of flips)spins[i]*=-1;
+ need(sum(spins)===target,'初始磁矩总和校验失败');
+ const momentsBySite=model.sites.map(()=>0);
+ metals.forEach((s,i)=>momentsBySite[s.i]=spins[i]);
+ return {momentsBySite,flips:flips.map(i=>metals[i].i+1),initial,
+         opposite:bonds.length-cost(flips),bonds:bonds.length,net:sum(spins)};
+}
+globalThis.HEPS3=Object.freeze({parseVasp,magneticSeed,moments,valence});
+})();
+</script>
+<script>// Browser port of geo_restart_to_hse_dos_local.py. The core only reads strings.
+// Keep original lines (including comments and spacing) except for edited fields.
+(() => {
+  'use strict';
+  function check(ok, why) {
+    if (!ok) throw new Error(why);
+  }
+  const upper = s => String(s).toUpperCase();
+  const indent = line => /^[ \t]*/.exec(line)[0];
+  const on = new Set(['T','TRUE','.TRUE.','YES','ON','1']);
+  const off = new Set(['F','FALSE','.FALSE.','NO','OFF','0']);
+  const aliases = ['LSD','SPIN_POLARIZED','ROKS','RESTRICTED_OPEN_SHELL'];
+
+  // Python shlex with quoting, no backslash escapes and # / ! comments.
+  function tokenize(line, number) {
+    const words = [];
+    let word = '', quoted = '', active = false;
+    for (const c of line) {
+      if (quoted) {
+        if (c === quoted) quoted = '';
+        else word += c;
+      } else if (c === '#' || c === '!') break;
+      else if (c === '"' || c === "'") {
+        quoted = c;
+        active = true;
+      } else if (/[ \t\r\n]/.test(c)) {
+        if (active) words.push(word);
+        active = false;
+        word = '';
+      } else {
+        active = true;
+        word += c;
+      }
+    }
+    check(!quoted, '第 ' + number + ' 行引号未闭合');
+    if (active) words.push(word);
+    return words;
+  }
+
+  function parse(text) {
+    check(typeof text === 'string' && !text.includes('\0'), '请提供 CP2K 纯文本文件');
+    const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').match(/[^\n]*\n|[^\n]+$/g) || [];
+    if (lines.length && !lines[lines.length - 1].endsWith('\n')) lines[lines.length - 1] += '\n';
+    const root = {name:'ROOT', start:-1, end:lines.length, children:[], rows:[]};
+    const stack = [root];
+    for (let i = 0; i < lines.length; i++) {
+      const a = tokenize(lines[i], i+1);
+      if (!a.length) continue;
+      const key = upper(a[0]), parent = stack[stack.length-1];
+      check(!key.startsWith('@') && !a.some(x => x.includes('$' + '{')),
+            '第 ' + (i+1) + ' 行含未展开的 CP2K 预处理指令或变量');
+      if (key === '&END') {
+        check(a.length <= 2 && stack.length > 1, '第 ' + (i+1) + ' 行的 &END 多余或无效');
+        check(a.length === 1 || upper(a[1]) === parent.name,
+              '第 ' + (i+1) + ' 行应为 &END ' + parent.name);
+        stack.pop();
+        parent.end = i+1;
+      } else if (key.startsWith('&')) {
+        const node = {name:key.slice(1), start:i, args:a.slice(1), children:[], rows:[]};
+        check(node.name !== 'KIND' || a.length === 2, '第 ' + (i+1) + ' 行的 KIND 需要一个标签');
+        parent.children.push(node);
+        stack.push(node);
+      } else {
+        parent.rows.push({i, a, key, vals:a.slice(1)});
+      }
+    }
+    check(stack.length === 1, '未闭合的区块 &' + stack[stack.length-1].name);
+    return {lines, root};
+  }
+
+  const children = (parent,name) => parent.children.filter(n => n.name === name);
+  function one(parent, name) {
+    const found = children(parent, name);
+    check(found.length === 1, parent.name + ' 需要且仅允许一个 &' + name + '，找到 ' + found.length + ' 个');
+    return found[0];
+  }
+  const rows = (parent,key) => parent.rows.filter(r => r.key === key);
+  function value(parent,key,fallback=null) {
+    const found = rows(parent,key);
+    check(found.length <= 1, parent.name + ' 中 ' + key + ' 重复');
+    return found.length ? found[0].vals : fallback;
+  }
+  function first(parent,key,fallback='') {
+    const result = value(parent,key,[fallback]);
+    check(result.length, parent.name + ' 中 ' + key + ' 缺少值');
+    return result[0];
+  }
+  function base(text) {
+    const {lines,root} = parse(text);
+    const glob = one(root,'GLOBAL'), force = one(root,'FORCE_EVAL');
+    return {lines, root, glob, force, dft:one(force,'DFT'), sub:one(force,'SUBSYS')};
+  }
+  function render(lines, edits, begin=0, end=lines.length) {
+    let position = begin;
+    const chunks = [];
+    for (const [lo,hi,repl] of edits.sort((a,b) => a[0]-b[0] || a[1]-b[1])) {
+      check(lo >= position && hi >= lo && hi <= end, '内部校验未通过，编辑区间有重叠');
+      chunks.push(lines.slice(position,lo).join(''), repl);
+      position = hi;
+    }
+    chunks.push(lines.slice(position,end).join(''));
+    return chunks.join('');
+  }
+  function quote(s) {
+    check(typeof s === 'string' && s && !/["\n\r\0]/.test(s), '文件名或基组名称无效');
+    return /[\s#!'\\]/.test(s) ? '"' + s + '"' : s;
+  }
+  function outputName(name) {
+    quote(name);
+    check(name !== '.' && name !== '..' && !/[\/\\:*?<>|]/.test(name),
+          '项目名和 DOS 名应为文件名前缀，不能包含目录或非法字符');
+    return name;
+  }
+  function finite(s,where) {
+    const normal = String(s).replace(/[dD]/g,'E');
+    check(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?$/.test(normal) && Number.isFinite(Number(normal)),
+          where + ' 需要有限数值，实际为 ' + s);
+    return Number(normal);
+  }
+  function isMain(r) {
+    return r.key === 'BASIS_SET' && (r.a.length === 2 || (r.a.length === 3 && upper(r.a[1]) === 'ORB'));
+  }
+  function basis(kind) {
+    const bs = kind.rows.filter(isMain);
+    check(bs.length === 1, kind.args[0] + ' 需要且仅允许一个主 BASIS_SET');
+    return bs[0].a[bs[0].a.length-1];
+  }
+  function element(kind) {
+    const el = value(kind,'ELEMENT');
+    if (el && el.length) return el[0];
+    check(/^[A-Z][a-z]?$/.test(kind.args[0]), '请为 KIND ' + kind.args[0] + ' 指定 ELEMENT');
+    return kind.args[0];
+  }
+  function project(glob) {
+    const found = rows(glob,'PROJECT').concat(rows(glob,'PROJECT_NAME'));
+    check(found.length === 1 && found[0].vals.length === 1, 'GLOBAL 中需要唯一 PROJECT 或 PROJECT_NAME');
+    return found[0].vals[0];
+  }
+  function spin(dft) {
+    for (const a of aliases) check(!rows(dft,a).length, '请用 UKS T/F 显式设置自旋，不支持 ' + a);
+    const u = value(dft,'UKS',['F']);
+    check(u.length === 1 && (on.has(upper(u[0])) || off.has(upper(u[0]))), 'UKS 必须为 T 或 F');
+    const charge = value(dft,'CHARGE',['0']), mult = value(dft,'MULTIPLICITY');
+    check(charge.length === 1 && Number.isInteger(finite(charge[0],'CHARGE')), 'CHARGE 必须是整数');
+    if (mult) check(mult.length === 1 && /^\+?\d+$/.test(mult[0]) && Number(mult[0]) >= 1,
+                    'MULTIPLICITY 必须为正整数');
+    return {UKS:[on.has(upper(u[0])) ? 'T' : 'F'], CHARGE:charge, MULTIPLICITY:mult};
+  }
+  function templateData(text) {
+    const t = base(text);
+    const {glob,root,dft,sub} = t;
+    check(upper(first(glob,'RUN_TYPE')) === 'ENERGY', '模板 RUN_TYPE 应为 ENERGY');
+    project(glob);
+    check(!root.children.some(n => ['MOTION','EXT_RESTART'].includes(n.name)),
+          '模板不能含 MOTION 或 EXT_RESTART');
+    for (const a of aliases) check(!rows(dft,a).length, '模板应使用 UKS T/F，不支持 ' + a);
+    check(!rows(dft,'PLUS_U_METHOD').length && !rows(dft,'EPS_U_J_LOOP').length, '模板仍含 +U 或 MTLR 计算设置');
+    const hf = one(one(dft,'XC'),'HF');
+    check(upper(first(one(hf,'INTERACTION_POTENTIAL'),'POTENTIAL_TYPE')) === 'SHORTRANGE',
+          'HSE 模板应采用 POTENTIAL_TYPE SHORTRANGE');
+    one(dft,'AUXILIARY_DENSITY_MATRIX_METHOD');
+    t.scf = one(dft,'SCF');
+    check(upper(first(t.scf,'SCF_GUESS','ATOMIC')) === 'RESTART', '模板需指定 SCF_GUESS RESTART');
+    t.dos = one(one(dft,'PRINT'),'DOS');
+    check(!['OFF','F','FALSE','.FALSE.','0'].includes(upper(t.dos.args[0])), '模板已关闭 DOS 输出');
+    check(rows(t.dos,'FILENAME').length === 1, '模板 DOS 中需要唯一 FILENAME');
+    check(rows(dft,'WFN_RESTART_FILE_NAME').length === 1, '模板 DFT 中需要唯一 WFN_RESTART_FILE_NAME');
+    t.cell = one(sub,'CELL');
+    t.models = children(sub,'KIND').map(kind => {
+      const aux = rows(kind,'BASIS_SET').filter(r => r.a.length === 3 && upper(r.a[1]) === 'AUX_FIT');
+      check(aux.length === 1, '模板中 ' + kind.args[0] + ' 需要且仅允许一个 AUX_FIT');
+      const b = basis(kind), fit = aux[0].a[2];
+      const bm = /^(.+-q)(\d+)$/.exec(b), am = /^(.+-q)(\d+)$/.exec(fit);
+      const pattern = bm && am && bm[2] === am[2] ? [bm[1],am[1]] : null;
+      return {el:element(kind), b, fit, pattern};
+    });
+    t.hf = hf;
+    return t;
+  }
+  // 网页转换时不为 HFX 指定专用目录。只处理 HF/MEMORY 直属关键字，
+  // 保留 MAX_DISK_SPACE 及其余控制项，不修改用户文件。
+  function useWorkingDirectory(text) {
+    const t = templateData(text), edits = [];
+    for (const mem of children(t.hf,'MEMORY')) {
+      for (const r of rows(mem,'STORAGE_LOCATION')) edits.push([r.i,r.i+1,'']);
+    }
+    return edits.length ? render(t.lines,edits) : text;
+  }
+  function cellTemplate(text) {
+    const t=base(text),{glob,root,sub,dft}=t;
+    check(upper(first(glob,'RUN_TYPE'))==='CELL_OPT','结构优化模板需要 RUN_TYPE CELL_OPT');
+    project(glob);
+    t.opt=one(one(root,'MOTION'),'CELL_OPT');
+    check(upper(first(t.opt,'CONSTRAINT'))==='Z','请使用固定 C 的 CONSTRAINT Z 模板');
+    check(!children(root,'EXT_RESTART').length&&!children(one(root,'MOTION'),'CONSTRAINT').length,
+          '不能套用其他结构的外部重启或逐位约束');
+    t.scf=one(dft,'SCF');
+    check(spin(dft).UKS[0]==='T'&&upper(first(t.scf,'SCF_GUESS','ATOMIC'))==='ATOMIC',
+          '结构优化需要 UKS T 和 ATOMIC 初猜');
+    const xc=one(dft,'XC');
+    check(!children(xc,'HF').length,'请使用 PBE+U 结构优化模板');
+    const vdw=children(xc,'VDW_POTENTIAL');
+    if(vdw.length)t.pair=one(one(xc,'VDW_POTENTIAL'),'PAIR_POTENTIAL');
+    t.cell=one(sub,'CELL');t.coord=one(sub,'COORD');t.topo=one(sub,'TOPOLOGY');
+    for(const n of [t.cell,t.topo]){
+      check(value(n,'MULTIPLE_UNIT_CELL',['1','1','1']).join(' ')==='1 1 1','请使用完整超胞模板');
+      check(!n.rows.some(r=>r.key.includes('FILE_NAME')),'不支持外部坐标或晶胞文件');
+    }
+    check(['A','B','C','MULTIPLE_UNIT_CELL','PERIODIC'].every(k=>rows(t.cell,k).length<=1)&&
+          t.cell.rows.every(r=>['A','B','C','MULTIPLE_UNIT_CELL','PERIODIC'].includes(r.key))&&
+          !t.cell.children.length&&upper(first(t.cell,'PERIODIC','XYZ'))==='XYZ','模板 CELL 应采用 A、B、C 和 XYZ 周期');
+    check(!t.coord.children.length&&!sub.children.some(n=>!['CELL','COORD','KIND','TOPOLOGY'].includes(n.name)),
+          '模板包含无法安全迁移的 SUBSYS 区块');
+    t.kinds=children(sub,'KIND');
+    const used=new Set();
+    for(const k of t.kinds){
+      const el=element(k), q=HEPS3.valence[el];
+      check(q&&!used.has(el)&&k.args[0]===el,'请使用七个元素各一个 KIND 的原始优化模板');
+      used.add(el);
+      check(basis(k).endsWith('-q'+q)&&first(k,'POTENTIAL').endsWith('-q'+q),
+            el+' 的基组或赝势 q 值与电子计数不匹配');
+      if(HEPS3.moments[el]){
+        const u=one(k,'DFT_PLUS_U');
+        check(first(u,'L')==='2'&&rows(u,'U_MINUS_J').length===1&&!off.has(upper(u.args[0]||'T')),
+              el+' 需要启用 d 轨道 U_MINUS_J');
+      }
+    }
+    check(used.size===7,'结构优化模板必须包含 Mg、Mn、Fe、Co、Ni、P、S');
+    return t;
+  }
+  function inspectTemplate(text,opt=false) {
+    const {dft,scf,opt:cellOpt,pair} = opt?cellTemplate(text):templateData(text);
+    const mgrid = children(dft,'MGRID')[0];
+    const paths = dft.rows.filter(r => ['BASIS_SET_FILE_NAME','POTENTIAL_FILE_NAME'].includes(r.key))
+      .map(r => r.vals.join(' '));
+    if(pair)paths.push(first(pair,'PARAMETER_FILE_NAME','dftd3.dat'));
+    return {max_scf:first(scf,'MAX_SCF','默认'), ngrids:mgrid ? first(mgrid,'NGRIDS','默认') : '默认', paths,
+            cutoff:mgrid?value(mgrid,'CUTOFF',['默认']).join(' '):'默认',max_iter:cellOpt?first(cellOpt,'MAX_ITER','默认'):null};
+  }
+
+  // 编辑原始模板的指定直属关键字。每次基于同一原文应用，恢复默认可逐字还原。
+  const basename = p => p.split(/[/\\]/).pop();
+  function pathFields(t) {
+    const result = [], current = {};
+    function add(group, key, row, extra) {
+      const id = (current[group] = (current[group] || 0) + 1);
+      const name = id === 1 ? group : group + id;
+      const label = {basis:'主基组文件',aux:'辅助基组文件',potential:'赝势文件',d3:'D3 参数文件'}[group];
+      const value = row ? row.vals.join(' ') : '';
+      result.push({name,group,label:label+(id === 1 ? '' : ' '+id),key,value,row,extra});
+    }
+    const b = 'BASIS_SET_FILE_NAME', p = 'POTENTIAL_FILE_NAME';
+    const basisRows = rows(t.dft,b);
+    // 随附模板既给出裸文件名又给出同名的全路径。仅在用户改动该项时去掉重复引用。
+    const short = basisRows.filter(r => r.vals[0] === 'BASIS_MOLOPT_UZH');
+    const long = basisRows.filter(r => r.vals[0] !== 'BASIS_MOLOPT_UZH' &&
+      basename(r.vals.join(' ')) === 'BASIS_MOLOPT_UZH');
+    const pair = short.length === 1 && long.length === 1;
+    for (const r of basisRows) {
+      if (pair && r === short[0]) continue;
+      const auxiliary = /ADMM|AUX/i.test(basename(r.vals.join(' ')));
+      add(auxiliary ? 'aux' : 'basis', b, r, pair && r === long[0] ? short[0] : null);
+    }
+    if (!current.basis) add('basis',b);
+    if (!current.aux) add('aux',b);
+    for (const r of rows(t.dft,p)) add('potential',p,r);
+    if (!current.potential) add('potential',p);
+    if(t.pair)add('d3','PARAMETER_FILE_NAME',rows(t.pair,'PARAMETER_FILE_NAME')[0]);
+    return result;
+  }
+  function describePaths(text,opt=false) {
+    return pathFields(opt?cellTemplate(text):templateData(text)).map(({name,group,label,key,value,row,extra})=>
+      ({name,group,label,key,value,optional:!row,duplicate:!!extra}));
+  }
+  function applyPaths(text, changes,opt=false) {
+    const t = opt?cellTemplate(text):templateData(text), fields = pathFields(t), edits = [];
+    const named = new Map(Object.entries(changes));
+    const verify = [];
+    for (const f of fields) {
+      if (!named.has(f.name)) continue;
+      const path = named.get(f.name);
+      named.delete(f.name);
+      if (path === f.value) continue;
+      check(typeof path === 'string' && path.trim() && path.trim() === path,
+        f.label + '不能为空或带首尾空格');
+      check(!/[\x00-\x1f\x7f"]|\$\{/.test(path), f.label + '不能包含双引号、控制字符或未展开的变量');
+      check(!['','.','..'].includes(basename(path)),f.label + '需要包含文件名');
+      if (f.extra) edits.push([f.extra.i,f.extra.i+1,'']);
+      const value = quote(path);
+      if (f.row) {
+        const i = f.row.i;
+        check(f.row.vals.length === 1, f.label+' 的模板行应只包含一个路径');
+        // 不改关键字大小写、缩进以及路径后的注释。
+        const m = /^([ \t]*\S+[ \t]+)(?:"[^"]*"|'[^']*'|[^\s#!'"]+)([ \t]*(?:[#!].*)?)\n$/.exec(t.lines[i]);
+        check(m,'第 '+(i+1)+' 行路径格式不受支持，请检查引号和换行');
+        edits.push([i,i+1,m[1]+value+m[2]+'\n']);
+      } else {
+        const parent=f.group==='d3'?t.pair:t.dft;
+        const pad = indent(t.lines[parent.start])+'  ';
+        edits.push([parent.end-1,parent.end-1,pad+f.key+' '+value+'\n']);
+      }
+      verify.push({key:f.key,path});
+    }
+    check(!named.size,'路径字段与当前模板不一致，请重新打开路径设置');
+    if (!edits.length) return text;
+    const output = render(t.lines,edits);
+    const updated = opt?cellTemplate(output):templateData(output);
+    const entries = updated.dft.rows.concat(updated.pair?.rows||[]);
+    for (const {key,path} of verify) {
+      check(entries.some(r=>r.key===key && r.vals.length===1 && r.vals[0]===path),
+            '路径写入校验失败，请检查 '+key);
+    }
+    return output;
+  }
+
+  function validateGeometry(g,t) {
+    check(['QS','QUICKSTEP'].includes(upper(first(g.force,'METHOD','QS'))), '源文件 METHOD 应为 QS 或 QUICKSTEP');
+    check(['GEO_OPT','CELL_OPT'].includes(upper(first(g.glob,'RUN_TYPE'))),
+          '需要 GEO_OPT 或 CELL_OPT 的结构优化 restart');
+    const cell = one(g.sub,'CELL'), coord = one(g.sub,'COORD'), topo = one(g.sub,'TOPOLOGY');
+    const periodic = n => value(n,'PERIODIC',['XYZ']).map(upper).join(' ');
+    check(periodic(cell) === periodic(t.cell), '源文件和模板的 CELL / PERIODIC 不一致');
+    const [a,b,c] = ['A','B','C'].map(k => {
+      const v = value(cell,k,[]);
+      check(v.length === 3, 'CELL 需要显式 A、B、C 晶胞矢量，每行三个数值');
+      return v.map(x => finite(x,'CELL ' + k));
+    });
+    const det = a.reduce((sum,x,i) => sum + x*(b[(i+1)%3]*c[(i+2)%3] - b[(i+2)%3]*c[(i+1)%3]),0);
+    check(Number.isFinite(det) && Math.abs(det) >= 1e-12, '晶胞矢量奇异，体积无效');
+    for (const n of [cell,topo]) {
+      const rep = value(n,'MULTIPLE_UNIT_CELL',['1','1','1']);
+      check(rep.length === 3 && rep.every(v => /^\+?0*1$/.test(v)),
+            n.name + ' 必须为完整超胞，要求 MULTIPLE_UNIT_CELL 1 1 1');
+    }
+    const counts = new Map();
+    for (const {a,key,i} of coord.rows) {
+      if (['UNIT','SCALED'].includes(key)) continue;
+      check(a.length === 4, '第 ' + (i+1) + ' 行需要 KIND x y z 四列内嵌坐标');
+      for (const x of a.slice(1)) finite(x,'第 ' + (i+1) + ' 行坐标');
+      counts.set(a[0],(counts.get(a[0]) || 0) + 1);
+    }
+    check(counts.size, '未找到内嵌原子坐标');
+    const names = children(g.sub,'KIND').map(k => k.args[0]);
+    check(new Set(names).size === names.length, '源文件中存在重复的 KIND 标签');
+    for (const name of counts.keys()) check(names.includes(name), '坐标中的 KIND 未定义，缺少 ' + name);
+    const n = first(topo,'NUMBER_OF_ATOMS');
+    const atomCount = Array.from(counts.values()).reduce((a,b) => a+b,0);
+    check(/^\+?\d+$/.test(n) && Number(n) === atomCount,
+          'TOPOLOGY / NUMBER_OF_ATOMS 与坐标数不一致，实际有 ' + atomCount + ' 个原子');
+    check(!topo.rows.some(r => r.key.endsWith('FILE_NAME')), '不支持外部拓扑文件，请使用完整的 restart');
+    return {counts,atomCount};
+  }
+  function replaceSubsys(g,t,counts,overrides) {
+    const edits = [], auxiliary = new Map(), inferred = [];
+    const manual = new Map(Object.entries(overrides || {}));
+    for (const name of manual.keys()) check(counts.has(name), '手动指定 AUX_FIT 的 KIND 未使用或不存在，' + name);
+    for (const kind of children(g.sub,'KIND')) {
+      const name = kind.args[0];
+      if (!counts.has(name)) {
+        edits.push([kind.start,kind.end,'']);
+        continue;
+      }
+      const b = basis(kind), el = element(kind), q = /^(.+-q)(\d+)$/.exec(b);
+      const exact = new Set(), guessed = new Set();
+      for (const model of t.models) {
+        if (model.el === el && model.b === b) exact.add(model.fit);
+        if (q && model.pattern && model.pattern[0] === q[1]) guessed.add(model.pattern[1]+q[2]);
+      }
+      const choices = exact.size ? exact : guessed;
+      check(manual.has(name) || choices.size === 1,
+            '无法为 ' + name + ' 的 ' + b + ' 确定 AUX_FIT，请更换模板或指定该 KIND 的辅助基组');
+      const chosen = manual.has(name) ? manual.get(name) : choices.values().next().value;
+      if (!manual.has(name) && !exact.size) inferred.push(name);
+      auxiliary.set(name,chosen);
+      for (const u of children(kind,'DFT_PLUS_U')) edits.push([u.start,u.end,'']);
+      for (const row of rows(kind,'BASIS_SET')) {
+        if (row.a.length >= 3 && upper(row.a[1]) === 'AUX_FIT') edits.push([row.i,row.i+1,'']);
+      }
+      const i = kind.rows.find(isMain).i;
+      edits.push([i+1,i+1,indent(g.lines[i]) + 'BASIS_SET AUX_FIT ' + quote(chosen) + '\n']);
+    }
+    return {subsys:render(g.lines,edits,g.sub.start,g.sub.end), auxiliary:Object.fromEntries(auxiliary), inferred};
+  }
+  function keywordEdit(t,node,key,vals,force=false) {
+    const found = rows(node,key);
+    check(found.length <= 1, node.name + ' 中 ' + key + ' 重复');
+    const i = found.length ? found[0].i : node.end-1;
+    if (vals === null) return [i,i+found.length,''];
+    if (!force && found.length && vals.length === found[0].vals.length &&
+        vals.every((v,j) => found[0].vals[j] === v)) return [i,i,''];
+    const leading = found.length ? indent(t.lines[i]) : indent(t.lines[node.start]) + '  ';
+    return [i,i+found.length,leading + key + ' ' + vals.map(quote).join(' ') + '\n'];
+  }
+  function masked(t) {
+    const changes = [[t.sub.start,t.sub.end,'<SUBSYS>\n']];
+    for (const [node,keys] of [[t.glob,['PROJECT','PROJECT_NAME']],
+      [t.dft,['WFN_RESTART_FILE_NAME','UKS','CHARGE','MULTIPLICITY']],
+      [one(one(t.dft,'PRINT'),'DOS'),['FILENAME']]]) {
+      for (const key of keys) {
+        for (const {i} of rows(node,key)) changes.push([i,i+1,'']);
+      }
+    }
+    return render(t.lines,changes);
+  }
+  function convert(geoText,templateText,opts={}) {
+    const g = base(geoText), t = templateData(templateText);
+    const {counts,atomCount} = validateGeometry(g,t);
+    const source = project(g.glob);
+    const newProject = outputName(opts.project ?? (source + '_HSE_DOS'));
+    const dos = outputName(opts.dos_name ?? newProject);
+    const wfn = opts.wfn ?? (source + '-RESTART.wfn');
+    const s = spin(g.dft);
+    const {subsys,auxiliary,inferred} = replaceSubsys(g,t,counts,opts.aux_overrides);
+    const changes = [
+      [t.sub.start,t.sub.end,subsys],
+      keywordEdit(t,t.glob,rows(t.glob,'PROJECT_NAME').length ? 'PROJECT_NAME' : 'PROJECT',[newProject]),
+      keywordEdit(t,t.dft,'WFN_RESTART_FILE_NAME',[wfn],true),
+      keywordEdit(t,t.dos,'FILENAME',[dos]),
+    ];
+    for (const [key,vals] of Object.entries(s)) changes.push(keywordEdit(t,t.dft,key,vals));
+    const text = render(t.lines,changes);
+    const out = base(text);
+    check(masked(t) === masked(out), '内部校验未通过，模板控制参数或路径有变动');
+    check(!children(out.sub,'KIND').some(kind => children(kind,'DFT_PLUS_U').length),
+          '内部校验未通过，KIND 中残留 DFT_PLUS_U');
+    check(project(out.glob) === newProject && first(out.dft,'WFN_RESTART_FILE_NAME') === wfn &&
+          first(one(one(out.dft,'PRINT'),'DOS'),'FILENAME') === dos,
+          '输出文件名校验失败，请检查特殊字符');
+    const os = spin(out.dft);
+    check(JSON.stringify(os) === JSON.stringify(s), '电荷或自旋设置校验失败');
+    return {text,report:{
+      atom_count:atomCount, kind_counts:Object.fromEntries(counts), auxiliary_basis:auxiliary,
+      kind_elements:Object.fromEntries(children(g.sub,'KIND').map(k=>[k.args[0],element(k)])),
+      wavefunction:wfn, controls_preserved:true, source_project:source, project:newProject,
+      dos_name:dos, uks:s.UKS[0] === 'T', charge:s.CHARGE[0],
+      multiplicity:s.MULTIPLICITY ? s.MULTIPLICITY[0] : 'CP2K default', inferred_aux:inferred,
+    }};
+  }
+  function optimize(source,template,filename,opts={}) {
+    const seeded=opts.seeded===true;
+    const g=HEPS3.parseVasp(source,seeded),t=cellTemplate(template);
+    const stem=filename.replace(/\.vasp$/i,'').replaceAll(',','_');
+    const tag=seeded&&stem.match(/-MgMnFeCoNi-([\d_]+)$/);
+    if(tag)check(tag[1]===['Mg','Mn','Fe','Co','Ni'].map(e=>g.counts[e]).join('_'),
+                 '文件名标注的五种金属数量与正文不一致，请核对文件');
+    // Recover the established project prefix for the original energy-labelled exports.
+    const sample=stem.match(/^(\d+)\.(\d+)_\1\.\2\+0\.0+-MgMnFeCoNi-0-0$/i);
+    const defaultName=sample&&!seeded
+      ? 'HEPS3_'+sample[1]+'p'+sample[2]+'_CELL_fixC_D3BJ_600Ry_ATOMIC'
+      : stem+'_CELL_fixC';
+    const name=outputName(opts.project||defaultName);
+    const charge=Number(spin(t.dft).CHARGE[0]), ne=g.electrons-charge;
+    check(Number.isSafeInteger(ne)&&ne>0,'电荷或电子数无效');
+    const auto=1+ne%2, m=String(opts.multiplicity||auto);
+    check(/^[1-9]\d*$/.test(m)&&+m<=ne+1&&(+m-auto)%2===0,
+          ne+' 个电子需要'+(auto===1?'奇数多重度，如 1、3、5':'偶数多重度，如 2、4、6'));
+    const s=seeded?HEPS3.magneticSeed(g,+m):null;
+    const kinds=new Map();
+    const coords=g.sites.map(({e,i,xyz})=>{
+       const mag=s?.momentsBySite[i]||0,label=e+(mag>0?'_up':mag<0?'_dn':'');
+      kinds.set(label,(kinds.get(label)||0)+1);
+       return '       '+(seeded?label.padEnd(7):label+'  ')+xyz.join('  ')+'\n';
+    });
+    const edits=[
+      keywordEdit(t,t.glob,rows(t.glob,'PROJECT_NAME').length?'PROJECT_NAME':'PROJECT',[name]),
+      keywordEdit(t,t.dft,'MULTIPLICITY',[m]),
+      keywordEdit(t,t.topo,'NUMBER_OF_ATOMS',[String(coords.length)]),
+      [t.coord.start+1,t.coord.end-1,coords.join('')],
+      ...['A','B','C'].map((ax,i)=>keywordEdit(t,t.cell,ax,g.vectors[i],true))
+    ];
+    // The default mode keeps the original KIND blocks, including all U values.
+    if(seeded)for(const k of t.kinds){
+      const el=element(k), mag=HEPS3.moments[el], parts=[];
+      const pad=indent(t.lines[k.start]);
+      for(const dir of mag?[1,-1]:[0]){
+        const label=el+(dir===1?'_up':dir===-1?'_dn':'');
+        if(!kinds.has(label))continue;
+        const start=pad+'&KIND '+label+'\n'+(dir?pad+'  MAGNETIZATION '+dir*mag+'\n':'');
+        const changes=[[k.start,k.start+1,start],...rows(k,'MAGNETIZATION').map(r=>[r.i,r.i+1,''])];
+        parts.push(render(t.lines,changes,k.start,k.end));
+      }
+      edits.push([k.start,k.end,parts.join('')]);
+    }
+    const text=render(t.lines,edits),out=base(text);
+    const valid=validateGeometry(out,t);
+    const assigned=new Map(children(out.sub,'KIND').map(k=>[k.args[0],Number(first(k,'MAGNETIZATION','0'))]));
+    let total=0;
+    for(const [label,n] of valid.counts)total+=assigned.get(label)*n;
+    check((!seeded||total===+m-1)&&spin(out.dft).MULTIPLICITY[0]===m&&project(out.glob)===name,
+          '多重度、磁矩或项目名回读校验失败');
+    if(!seeded)check(t.kinds.every((k,i)=>{
+      const target=children(out.sub,'KIND')[i];
+      return t.lines.slice(k.start,k.end).join('')===out.lines.slice(target.start,target.end).join('');
+    }),'模板 KIND 参数校验失败');
+    return {text,report:{project:name,source_project:defaultName,atom_count:coords.length,
+      kind_counts:Object.fromEntries(kinds),uks:true,charge,multiplicity:m,auto,electrons:ne,
+      kind_elements:Object.fromEntries([...kinds.keys()].map(label=>[label,label.split('_')[0]])),
+      mode:g.mode,seeded,opposite:s?.opposite,bonds:s?.bonds,net:s?.net,flips:s?.flips||[],
+      vectors:g.vectors,folder:stem,inferred_aux:[]}};
+  }
+  globalThis.CP2KConverter = Object.freeze({convert,optimize,inspectTemplate,describePaths,applyPaths,useWorkingDirectory});
+})();
+</script>
+<script>(() => {
+'use strict';
+const DEFAULT={"name":"HEPS3_HSE_DOS.inp","text":"! Static HSE DOS. Optimized cell and coordinates are embedded below.\n&GLOBAL\n   PRINT_LEVEL low\n   PROJECT_NAME HEPS3\n   RUN_TYPE ENERGY\n &END GLOBAL\n &FORCE_EVAL\n   METHOD QS\n   &DFT\n     BASIS_SET_FILE_NAME BASIS_MOLOPT_UZH\n     BASIS_SET_FILE_NAME BASIS_ADMM_UZH\n     POTENTIAL_FILE_NAME POTENTIAL_UZH\n     WFN_RESTART_FILE_NAME HEPS3\n\n     UKS T\n     MULTIPLICITY 2\n     CHARGE 0\n     &SCF\n       MAX_SCF 2000\n       EPS_SCF  1.0000000000000001E-004\n       SCF_GUESS RESTART\n       &PRINT\n         &RESTART ON\n           BACKUP_COPIES 3\n           &EACH\n             QS_SCF 1\n           &END EACH\n         &END RESTART\n       &END PRINT\n       &OT T\n         MINIMIZER CG\n         PRECONDITIONER FULL_KINETIC\n       &END OT\n     &END SCF\n     &AUXILIARY_DENSITY_MATRIX_METHOD\n      ADMM_TYPE ADMMS\n      EXCH_CORRECTION_FUNC PBEX\n     &END AUXILIARY_DENSITY_MATRIX_METHOD\n     &QS\n       METHOD GPW\n     &END QS\n     &MGRID\n       NGRIDS 4\n       CUTOFF  600\n       REL_CUTOFF  50\n     &END MGRID\n     &XC\n       DENSITY_CUTOFF  1.0000000000000000E-010\n       GRADIENT_CUTOFF  1.0000000000000000E-010\n       TAU_CUTOFF  1.0000000000000000E-010\n       &XC_FUNCTIONAL\n         &XWPBE\n           SCALE_X  -0.25\n           SCALE_X0  1.0\n           OMEGA     0.11\n         &END XWPBE\n\n         &PBE\n           SCALE_X 0.0\n           SCALE_C 1.0\n         &END PBE\n\n       &END XC_FUNCTIONAL\n\n\n       &HF\n\n\n\n         FRACTION 0.25\n         TREAT_LSD_IN_CORE TRUE\n\n         &SCREENING\n           EPS_SCHWARZ 1.0E-10\n         &END SCREENING\n\n         &INTERACTION_POTENTIAL\n           POTENTIAL_TYPE SHORTRANGE\n           OMEGA 0.11\n         &END INTERACTION_POTENTIAL\n\n       &END HF\n     &END XC\n     &PRINT\n       &DOS ON\n         FILENAME HEPS3\n\n         NLUMO 500\n         DELTA_E 0.0007\n\n         &CURVE\n           ENERGY_UNIT EV\n           ENERGY_ZERO HOCO\n\n           &BROADEN\n             TYPE GAUSSIAN\n             WIDTH [eV] 0.05\n           &END BROADEN\n         &END CURVE\n\n         &PDOS\n           COMPONENTS T\n         &END PDOS\n\n       &END DOS\n\n     &END PRINT\n   &END DFT\n   &SUBSYS\n     &CELL\n       A 1 0 0\n       B 0 1 0\n       C 0 0 1\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END CELL\n     &COORD\n     &END COORD\n     &KIND \"Mg\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q10\"\n       BASIS_SET AUX_FIT admm-dz-q10\n       ELEMENT \"Mg\"\n       POTENTIAL \"GTH-GGA-q10\"\n     &END KIND\n     &KIND \"Mn\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q15\"\n       BASIS_SET AUX_FIT admm-dz-q15\n       ELEMENT \"Mn\"\n       POTENTIAL \"GTH-GGA-q15\"\n     &END KIND\n     &KIND \"Fe\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q16\"\n       BASIS_SET AUX_FIT admm-dz-q16\n       ELEMENT \"Fe\"\n       POTENTIAL \"GTH-GGA-q16\"\n     &END KIND\n     &KIND \"Co\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q17\"\n       BASIS_SET AUX_FIT admm-dz-q17\n       ELEMENT \"Co\"\n       POTENTIAL \"GTH-GGA-q17\"\n     &END KIND\n     &KIND \"Ni\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q18\"\n       BASIS_SET AUX_FIT admm-dz-q18\n       ELEMENT \"Ni\"\n       POTENTIAL \"GTH-GGA-q18\"\n     &END KIND\n     &KIND \"P\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q5\"\n       BASIS_SET AUX_FIT admm-dz-q5\n       ELEMENT \"P\"\n       POTENTIAL \"GTH-GGA-q5\"\n     &END KIND\n     &KIND \"S\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q6\"\n       BASIS_SET AUX_FIT admm-dz-q6\n       ELEMENT \"S\"\n       POTENTIAL \"GTH-GGA-q6\"\n     &END KIND\n     &TOPOLOGY\n       NUMBER_OF_ATOMS 0\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END TOPOLOGY\n   &END SUBSYS\n &END FORCE_EVAL\n","public":true};
+const OPT={"name":"HEPS3_CELL_fixC_D3BJ_600Ry_ATOMIC.inp","text":"&GLOBAL\n   PRINT_LEVEL MEDIUM\n   PROJECT_NAME HEPS3\n   RUN_TYPE CELL_OPT\n &END GLOBAL\n &MOTION\n  &CELL_OPT\n    OPTIMIZER BFGS\n    MAX_ITER 500\n    EXTERNAL_PRESSURE [bar] 0.0\n    PRESSURE_TOLERANCE [bar] 100.0\n\n    ! A lies along X; B lies in XY. Freeze all three components of C.\n    CONSTRAINT Z    \n    KEEP_VOLUME F\n    KEEP_ANGLES F\n    KEEP_SYMMETRY F\n\n    MAX_DR 3.0e-3\n    MAX_FORCE 4.5e-4\n    RMS_DR 1.5e-3\n    RMS_FORCE 3.0e-4\n    &BFGS\n      TRUST_RADIUS [angstrom] 0.10\n      RESTART_HESSIAN F\n    &END BFGS\n  &END CELL_OPT\n  &PRINT\n    &TRAJECTORY\n      FORMAT EXTXYZ\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END TRAJECTORY\n    &CELL ON\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END CELL\n    &STRESS ON\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END STRESS\n    &RESTART ON\n      BACKUP_COPIES 3\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END RESTART\n  &END PRINT\n &END MOTION\n &FORCE_EVAL\n   METHOD QS\n   STRESS_TENSOR ANALYTICAL\n   &DFT\n     BASIS_SET_FILE_NAME BASIS_MOLOPT_UZH\n     POTENTIAL_FILE_NAME POTENTIAL_UZH\n\n     UKS T\n     MULTIPLICITY 2\n     CHARGE 0\n     PLUS_U_METHOD MULLIKEN\n     &SCF\n       MAX_SCF 700\n       EPS_SCF  1.0000000000000001E-005\n       SCF_GUESS ATOMIC\n       &OT T\n         MINIMIZER CG\n         PRECONDITIONER FULL_KINETIC\n       &END OT\n       &PRINT\n         &RESTART ON\n           BACKUP_COPIES 2\n           ADD_LAST NUMERIC\n           &EACH\n              CELL_OPT 1\n              QS_SCF 20\n           &END EACH\n         &END RESTART\n       &END PRINT\n     &END SCF\n     &POISSON\n       PERIODIC XYZ\n       POISSON_SOLVER PERIODIC\n     &END POISSON\n     &QS\n       METHOD GPW\n       EPS_DEFAULT 1.0E-10\n       EXTRAPOLATION USE_PREV_WF\n\n     &END QS\n     &MGRID\n       NGRIDS 4\n       CUTOFF  600\n       REL_CUTOFF  50\n     &END MGRID\n     &XC\n       &XC_FUNCTIONAL PBE\n       &END XC_FUNCTIONAL\n       &VDW_POTENTIAL\n         POTENTIAL_TYPE PAIR_POTENTIAL\n         &PAIR_POTENTIAL\n           TYPE DFTD3(BJ)\n           PARAMETER_FILE_NAME dftd3.dat\n           REFERENCE_FUNCTIONAL PBE\n         &END PAIR_POTENTIAL\n       &END VDW_POTENTIAL\n     &END XC\n     &PRINT\n       &MULLIKEN ON\n       &END MULLIKEN\n     &END PRINT\n   &END DFT\n   &SUBSYS\n     &CELL\n       A 1 0 0\n       B 0 1 0\n       C 0 0 1\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END CELL\n     &COORD\n     &END COORD\n     &KIND Mg\n       ELEMENT Mg\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q10\n       POTENTIAL GTH-GGA-q10\n     &END KIND\n     &KIND Mn\n       ELEMENT Mn\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q15\n       POTENTIAL GTH-GGA-q15\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 3.515910350\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Fe\n       ELEMENT Fe\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q16\n       POTENTIAL GTH-GGA-q16\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 4.217978245\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Co\n       ELEMENT Co\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q17\n       POTENTIAL GTH-GGA-q17\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 4.525427375\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Ni\n       ELEMENT Ni\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q18\n       POTENTIAL GTH-GGA-q18\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 5.353138315\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND P\n       ELEMENT P\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q5\n       POTENTIAL GTH-GGA-q5\n     &END KIND\n     &KIND S\n       ELEMENT S\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q6\n       POTENTIAL GTH-GGA-q6\n     &END KIND\n     &TOPOLOGY\n       NUMBER_OF_ATOMS 0\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END TOPOLOGY\n   &END SUBSYS\n &END FORCE_EVAL\n"};
+const SEED_OPT={"name":"HEPS3_CELL_OPT.inp","text":"&GLOBAL\n   PRINT_LEVEL MEDIUM\n   PROJECT_NAME HEPS3\n   RUN_TYPE CELL_OPT\n &END GLOBAL\n &MOTION\n  &CELL_OPT\n    OPTIMIZER BFGS\n    MAX_ITER 2000\n    EXTERNAL_PRESSURE [bar] 0.0\n    PRESSURE_TOLERANCE [bar] 100.0\n\n    ! A lies along X; B lies in XY. Freeze all three components of C.\n    CONSTRAINT Z    \n    KEEP_VOLUME F\n    KEEP_ANGLES F\n    KEEP_SYMMETRY F\n\n    MAX_DR 3.0e-3\n    MAX_FORCE 4.5e-4\n    RMS_DR 1.5e-3\n    RMS_FORCE 3.0e-4\n    &BFGS\n      TRUST_RADIUS [angstrom] 0.10\n      RESTART_HESSIAN F\n    &END BFGS\n  &END CELL_OPT\n  &PRINT\n    &TRAJECTORY\n      FORMAT EXTXYZ\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END TRAJECTORY\n    &CELL ON\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END CELL\n    &STRESS ON\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END STRESS\n    &RESTART ON\n      BACKUP_COPIES 3\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END RESTART\n  &END PRINT\n &END MOTION\n &FORCE_EVAL\n   METHOD QS\n   STRESS_TENSOR ANALYTICAL\n   &DFT\n     BASIS_SET_FILE_NAME BASIS_MOLOPT_UZH\n     BASIS_SET_FILE_NAME BASIS_ADMM_UZH\n     POTENTIAL_FILE_NAME POTENTIAL_UZH\n\n     UKS T\n     MULTIPLICITY 2\n     CHARGE 0\n     PLUS_U_METHOD MULLIKEN\n     &SCF\n       MAX_SCF 2000\n       EPS_SCF  1.0000000000000001E-005\n       SCF_GUESS ATOMIC\n       &OT T\n         MINIMIZER CG\n         PRECONDITIONER FULL_KINETIC\n       &END OT\n       &PRINT\n         &RESTART ON\n           BACKUP_COPIES 2\n           ADD_LAST NUMERIC\n           &EACH\n              CELL_OPT 1\n              QS_SCF 20\n           &END EACH\n         &END RESTART\n       &END PRINT\n     &END SCF\n     &POISSON\n       PERIODIC XYZ\n       POISSON_SOLVER PERIODIC\n     &END POISSON\n     &QS\n       METHOD GPW\n       EPS_DEFAULT 1.0E-10\n       EXTRAPOLATION USE_PREV_WF\n\n     &END QS\n     &MGRID\n       NGRIDS 4\n       CUTOFF  600\n       REL_CUTOFF  50\n     &END MGRID\n     &XC\n       &XC_FUNCTIONAL PBE\n       &END XC_FUNCTIONAL\n       &VDW_POTENTIAL\n         POTENTIAL_TYPE PAIR_POTENTIAL\n         &PAIR_POTENTIAL\n           TYPE DFTD3(BJ)\n           PARAMETER_FILE_NAME dftd3.dat\n           REFERENCE_FUNCTIONAL PBE\n         &END PAIR_POTENTIAL\n       &END VDW_POTENTIAL\n     &END XC\n     &PRINT\n       &MULLIKEN ON\n       &END MULLIKEN\n     &END PRINT\n   &END DFT\n   &SUBSYS\n     &CELL\n       A 1 0 0\n       B 0 1 0\n       C 0 0 1\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END CELL\n     &COORD\n     &END COORD\n     &KIND Mg\n       ELEMENT Mg\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q10\n       POTENTIAL GTH-GGA-q10\n     &END KIND\n     &KIND Mn\n       ELEMENT Mn\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q15\n       POTENTIAL GTH-GGA-q15\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 3.515910350\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Fe\n       ELEMENT Fe\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q16\n       POTENTIAL GTH-GGA-q16\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 4.217978245\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Co\n       ELEMENT Co\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q17\n       POTENTIAL GTH-GGA-q17\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 4.525427375\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Ni\n       ELEMENT Ni\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q18\n       POTENTIAL GTH-GGA-q18\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 5.353138315\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND P\n       ELEMENT P\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q5\n       POTENTIAL GTH-GGA-q5\n     &END KIND\n     &KIND S\n       ELEMENT S\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q6\n       POTENTIAL GTH-GGA-q6\n     &END KIND\n     &TOPOLOGY\n       NUMBER_OF_ATOMS 0\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END TOPOLOGY\n   &END SUBSYS\n &END FORCE_EVAL\n","public":true};
+const $=id=>document.getElementById(id);
+const {convert,optimize,inspectTemplate,describePaths,applyPaths,useWorkingDirectory}=globalThis.CP2KConverter;
+const icons={
+  folder:'<path d="M0 3h7v2h11v11H0Zm2 2v9h14V7H6V5Z" fill-rule="evenodd"/><path fill="#f6b94e" d="M2 8h14v6H2Z"/><path d="M2 7h14v1H2Z"/>',
+  gem:'<path d="M6 0h6v2h2v2h2v10h-2v2h-3v2H7v-2H4v-2H2V4h2V2h2Z"/><path fill="#57ead7" d="M6 3h6v2h2v8h-3v2H7v-2H4V5h2Z"/><path fill="#1987a8" d="M10 7h4v6h-3v2H9V9h1Z"/><path fill="#fffde0" d="M6 4h3v2H7v3H5V6h1Z"/>',
+  book:'<path d="M0 2h7v1h4V2h7v13h-7v1H7v-1H0Zm2 2v9h5v1h1V5H6V4Zm14 0h-4v1h-2v9h1v-1h5Z" fill-rule="evenodd"/><path fill="#ef9950" d="M3 6h3v2H3zm9 0h3v2h-3z"/>',
+  arrow:'<path d="M0 8h12V6h-2V4h3v2h2v2h3v2h-3v2h-2v2h-3v-2h2v-2H0Z"/>',
+  next:'<path d="M4 2h3v2h2v2h2v2h2v2h-2v2H9v2H7v2H4v-3h2v-2h2V7H6V5H4Z"/>',
+  cube:'<path d="M6 0h6v2h3v2h3v10h-3v2h-3v2H6v-2H3v-2H0V4h3V2h3Z"/><path fill="#ebffe4" d="M6 2h6v2h3v1h-3v1H6V5H3V4h3Z"/><path fill="#56dec8" d="M2 7h3v1h3v7H6v-1H4v-1H2Z"/><path fill="#3498af" d="M16 7h-3v1h-3v7h2v-1h2v-1h2Z"/>',
+  upload:'<path d="M8 1h2v2h2v2h2v2h-4v5H8V7H4V5h2V3h2ZM1 11h2v4h12v-4h2v6H1Z"/>',
+  down:'<path d="M8 1h2v6h4v2h-2v2h-2v2H8v-2H6V9H4V7h4ZM1 12h2v3h12v-3h2v5H1Z"/>',
+  swap:'<path d="M11 1h2v2h2v2h2v2H2V5h10V4h-1ZM7 17H5v-2H3v-2H1v-2h15v2H6v1h1Z"/>',
+  lock:'<path d="M5 1h8v2h2v5h2v9H1V8h2V3h2Zm0 7h8V4h-1V3H6v1H5Zm3 2v4h2v-4Z" fill-rule="evenodd"/>',
+  doc:'<path d="M2 0h10v2h2v2h2v14H2Z"/><path fill="#fffdf0" d="M3.5 1.5H11V5h3.5v11.5h-11Z"/><path fill="#4194bd" d="M5 7h8v1.5H5zm0 3h8v1.5H5zm0 3h5v1.5H5z"/>',
+  info:'<path d="M5 0h8v2h3v3h2v8h-2v3h-3v2H5v-2H2v-3H0V5h2V2h3ZM5 2v2H4v1H2v8h2v1h1v2h8v-2h1v-1h2V5h-2V4h-1V2ZM8 4h2v2H8zm0 4h2v6H8z" fill-rule="evenodd"/>',
+  close:'<path d="M2 2h3v2h2v2h4V4h2V2h3v3h-2v2h-2v4h2v2h2v3h-3v-2h-2v-2H7v2H5v2H2v-3h2v-2h2V7H4V5H2Z"/>',
+  box:'<path d="M1 2h16v5h-1v10H2V7H1Zm2 2v1h12V4Zm1 3v8h10V7H4Zm3 2h4v2H7Z" fill-rule="evenodd"/>'
+};
+function paint(el,name){
+  el.dataset.icon=name;
+  el.setAttribute('aria-hidden','true');
+  el.innerHTML='<svg viewBox="0 0 18 18">'+icons[name]+'</svg>';
+}
+document.querySelectorAll('[data-icon]').forEach(el=>paint(el,el.dataset.icon));
+function node(tag,cls='',value=''){
+ const el=document.createElement(tag);if(cls)el.className=cls;el.textContent=value;return el;
+}
+function button(text,cls,action,icon){
+ const el=node('button',cls,text);
+ if(icon){const mark=node('span');paint(mark,icon);el.prepend(mark)}
+ el.onclick=action;return el;
+}
+// HEPS₃ integration, adapted with permission from KerwinHalf's 晶格工坊.
+let seeded=false,cluster='',stations=[],channel;
+
+
+const stageState=(template,opt)=>({cluster:'',template,meta:inspectTemplate(template.text,opt),queue:[],activeText:template.text,pathOverrides:{}});
+const stages=[stageState(DEFAULT,false),stageState(OPT,true)];
+let opt=true,toastTimer,busy=false;
+let {template,meta,queue,activeText,pathOverrides}=stages[1];
+const builtin=()=>opt?(seeded?SEED_OPT:OPT):DEFAULT;
+const hostName=()=>stations.find(s=>s.id===cluster)?.name||'模板路径';
+const basisEdited=()=>Object.keys(pathOverrides).some(k=>/^(basis|aux)/.test(k));
+function presetText(host=cluster,base=template){
+ const dir=stations.find(s=>s.id===host)?.dir;
+ if(!dir)return base.text;
+ const fields=describePaths(base.text,opt).filter(f=>['basis','aux'].includes(f.group)&&!f.optional);
+ const names={basis:'BASIS_MOLOPT_UZH',aux:'BASIS_ADMM_UZH'};
+ if(!fields.length||fields.some(f=>f.value.split(/[/\\]/).pop()!==names[f.group]))
+   throw Error('自选模板的基组库与 UZH 预设不同，请在路径设置中手动指定。');
+ return applyPaths(base.text,Object.fromEntries(fields.map(f=>[f.name,dir+names[f.group]])),opt);
+}
+function selectHost(host){
+ if(busy)return;
+ try{
+   const changes=Object.fromEntries(Object.entries(pathOverrides).filter(([key])=>!/^(basis|aux)/.test(key)));
+   const next=applyPaths(presetText(host),changes,opt);
+   const checked=inspectTemplate(next,opt);
+   cluster=host;activeText=next;meta=checked;pathOverrides=changes;
+   spinPaths.clear();
+   queue.forEach(update);render();
+ }catch(e){$('station').value=cluster;note(e.message)}
+}
+$('station').onchange=()=>selectHost($('station').value);
+window.addEventListener('message',event=>{
+ if(event.source!==parent||event.origin!==location.origin||event.data?.type!=='heps3:link'||!event.ports[0])return;
+ channel?.close();channel=event.ports[0];
+ channel.onmessage=({data})=>{
+   if(data.type!=='heps3:stations')return;
+   stations=data.stations;
+   $('station').replaceChildren(new Option('模板路径',''),...stations.map(s=>new Option(s.name,s.id)));
+   render();
+ };
+});
+function registration(file){
+ const r=file.result.report;
+ const parse=s=>s?.match(/^(?:HEPS3_)?(\d+(?:[p.]\d+)?)(?:[_-]|\.(?:vasp|restart)\b|$)/i)?.[1].replace(/p/i,'.')||'';
+ const counts={Mg:0,Mn:0,Fe:0,Co:0,Ni:0};
+ for(const [kind,n] of Object.entries(r.kind_counts)){
+   const el=r.kind_elements[kind];
+   if(Object.hasOwn(counts,el))counts[el]+=n;
+ }
+ return {id:opt?parse(file.name):parse(r.source_project)||parse(file.name),
+   counts,stage:opt?'d3bj_600Ry':'hse_dos',input:file.out,cluster,
+   multiplicity:String(r.multiplicity),seeded:opt&&seeded};
+}
+function register(files){
+ if(!channel)return note('请从 HEPS₃ 计算追踪的晶格工坊入口登记。');
+ if(!busy)channel.postMessage({type:'heps3:register',items:files.map(registration)});
+}
+$('registerAll').onclick=()=>register(queue.filter(f=>f.result));
+
+const spinPaths=new Map();
+function selectSpin(next){
+ if(busy||!opt||next===seeded)return;
+ const useBuiltin=template===builtin();
+ if(useBuiltin){
+   spinPaths.set(template,pathOverrides);
+   template=next?SEED_OPT:OPT;
+   pathOverrides=spinPaths.get(template)||{};
+   activeText=applyPaths(presetText(),pathOverrides,true);
+   meta=inspectTemplate(activeText,true);
+ }
+ seeded=next;
+ queue.forEach(update);render();
+}
+$('spinDefault').onclick=()=>selectSpin(false);
+$('spinSeed').onclick=()=>selectSpin(true);
+function switchMode(next){
+ if(opt===next)return;
+ stages[+opt]={cluster,template,meta,queue,activeText,pathOverrides};
+ opt=next;
+ ({cluster,template,meta,queue,activeText,pathOverrides}=stages[+opt]);
+ render();
+}
+$('modeOpt').onclick=()=>{if(!busy)switchMode(true)};
+$('modeHse').onclick=()=>{if(!busy)switchMode(false)};
+const modal=$('modal'),body=$('body'),encoder=new TextEncoder();
+function note(message){
+ $('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>$('toast').hidden=true,4300);
+}
+function pop(title){
+ $('modalTitle').textContent=title;body.replaceChildren();
+ if(!modal.open)modal.showModal();
+ modal.scrollTop=0;return body;
+}
+$('close').onclick=()=>modal.close();
+modal.addEventListener('click',e=>{
+ if(e.target!==modal)return;
+ const r=modal.getBoundingClientRect();
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close();
+});
+function addText(title,detail){
+ body.append(node('h3','',title),node('p','',detail));
+}
+function actions(...buttons){const row=node('div','dialogActions');row.append(...buttons);body.append(row)}
+function download(data,name,type='text/plain;charset=utf-8'){
+ const a=node('a'),url=URL.createObjectURL(new Blob([data],{type}));
+ a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+function field(label,placeholder,initial,detail,textarea=false){
+ const parent=node('label','',label),el=node(textarea?'textarea':'input');
+ el.placeholder=placeholder;el.value=initial||'';el.spellcheck=false;el.autocomplete='off';parent.append(el);
+ if(detail)parent.append(node('small','',detail));
+ body.append(parent);return el;
+}
+function options(opts){
+ const out={};
+ for(const k of ['project','dos_name','wfn'])if(opts[k])out[k]=opts[k];
+ const pairs=new Map();
+ for(const line of (opts.aux||'').split(/\r?\n/)){
+  if(!line.trim())continue;
+  const parts=line.split('=').map(x=>x.trim());
+  if(parts.length!==2||!parts[0]||!parts[1]||pairs.has(parts[0]))throw Error('辅助基组每行填写一组 KIND=NAME，KIND 不能重复');
+  pairs.set(...parts);
+ }
+ out.aux_overrides=Object.fromEntries(pairs);return out;
+}
+function process(file,opts=file.opts){
+ if(file.readError)throw Error(file.readError);
+ const result=opt?optimize(file.source,activeText,file.name,{...opts,seeded}):convert(file.source,activeText,options(opts));
+ const name=opts.filename||result.report.project+'.inp';
+ result.name=/\.inp$/i.test(name)?name:name+'.inp';
+ if(!result.name.slice(0,-4).trim()||/[\\/:*?"<>|\x00-\x1f]/.test(result.name)||/^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(result.name))
+   throw Error('下载文件名需要合法的文件前缀，请勿包含目录或特殊字符');
+ return result;
+}
+function update(file){
+ file.result=null;file.error='';
+ try{file.result=process(file)}catch(e){file.error=e.message}
+}
+function edit(file,focusSpin=false){
+ pop('输出设置');
+ body.append(node('p','mono',file.name));
+ const opts=file.opts,rep=file.result?.report;
+ const fields={};
+ if(opt){
+  const summary=rep?rep.electrons+' 个价电子，自动值为 '+rep.auto+'。':'';
+  const mult=field('多重度 MULTIPLICITY',rep?'自动 · '+rep.auto:'自动判断奇偶',opts.multiplicity,
+    summary+'留空恢复自动。偶电子选 1、3、5…，奇电子选 2、4、6…。多重度描述总自旋，UKS 下多重度为 1 也允许局域磁矩有正有负。');
+  mult.name='multiplicity';mult.inputMode='numeric';fields.multiplicity=mult;
+  if(focusSpin)mult.focus();
+  fields.project=field('优化项目名',rep?.source_project||'结构名 + _CELL_fixC',opts.project,'该名称也决定优化输出的 WFN 文件名。');
+ }else{
+  fields.project=field('HSE 项目名',rep?rep.source_project+'_HSE_DOS':'默认沿用来源项目名并加 _HSE_DOS',opts.project);
+  fields.dos_name=field('DOS 文件名前缀','默认跟随 HSE 项目名',opts.dos_name);
+ }
+ fields.filename=field('下载文件名','默认使用项目名 + .inp',opts.filename,'单独改下载文件名不会改变文件内的项目名。');
+ if(!opt){
+  fields.wfn=field('弛豫波函数文件名或路径',rep?rep.source_project+'-RESTART.wfn':'默认使用来源项目名 + -RESTART.wfn',opts.wfn,'只写入 WFN 引用。运行前需将对应的波函数放到指定位置。');
+  fields.aux=field('指定辅助基组（可选）','Fe_up=admm-dz-q16',opts.aux,'每行一个 KIND=NAME。留空时从模板匹配或推断。',true);
+ }
+ const error=node('p','err');error.setAttribute('role','alert');body.append(error);
+ function apply(data){
+  try{
+   const result=process(file,data);
+   Object.assign(file,{result,opts:data,error:''});render();modal.close();note('已按新设置重新转换');
+  }catch(e){error.textContent=e.message}
+ }
+ actions(button('恢复默认','small',()=>apply({})),button('应用设置','small green',()=>{
+  const data=Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value.trim()]));
+  apply(data);
+ }));
+}
+function preview(file){
+ const {text,report:r}=file.result;
+ pop('输入文件预览');
+ body.append(node('strong','mono',file.out));
+ const dl=node('dl'),pairs=opt?[
+  ['结构目录',r.folder],['项目名',r.project],['原子数',r.atom_count+' · '+r.mode+' → Cartesian (Å)'],
+  ['电子数',r.electrons+' · UKS T · CHARGE '+r.charge],
+  ['多重度',r.multiplicity+(file.opts.multiplicity?'（手动）':'（自动）')],
+  ...(r.seeded?[
+  ['初始磁矩','Mn ±5 · Fe ±4 · Co ±3 · Ni ±2 · 净差 '+r.net],
+  ['反向近邻',r.opposite+' / '+r.bonds+' 对磁性金属近邻'],
+  ['调整位点',r.flips.length?'原子编号 '+r.flips.join('、'):'无需翻转'],
+  ]:[['初始磁矩',template===OPT?'CP2K 默认初猜，未设置 MAGNETIZATION':'沿用自选模板的元素 KIND']]),
+  ['KIND 数量',Object.entries(r.kind_counts).map(([k,n])=>k+' × '+n).join('，')],
+  ...r.vectors.map((v,i)=>['ABC'[i]+' (Å)',v.join('  ')])
+ ]:[
+  ['基组路径',basisEdited()?'自定义路径':hostName()],
+  ['原子数',r.atom_count+''],['项目名',r.project],['DOS 前缀',r.dos_name],['WFN',r.wavefunction],
+  ['自旋和电荷','UKS '+(r.uks?'T':'F')+' · CHARGE '+r.charge+' · MULTIPLICITY '+r.multiplicity],
+  ['KIND 数量',Object.entries(r.kind_counts).map(([k,n])=>k+' × '+n).join('，')],
+  ['辅助基组',Object.entries(r.auxiliary_basis).map(([k,n])=>k+' = '+n).join('，')]
+ ];
+ for(const [key,val] of pairs)dl.append(node('dt','',key),node('dd','mono',val));
+ body.append(dl);
+ if(r.inferred_aux.length)body.append(node('p','tip','按基组命名规律推断了 '+r.inferred_aux.join('、')+' 的 AUX_FIT。运行前请核对实际基组库。'));
+ body.append(node('p','tip',opt?(r.seeded?'初始磁矩按方案 B 分配。':'沿用模板的元素 KIND。')+'优化收敛后请检查能量、逐位磁矩和 C 矢量，再用终态 restart 生成 HSE 输入。':'保留晶胞、原子顺序、磁性标签和模板控制项，已移除 KIND 下的 DFT_PLUS_U。请另查优化 OUT、WFN 和路径。'));
+ const code=node('pre','',text);code.tabIndex=0;body.append(code);
+ actions(button('输出设置','small',()=>edit(file)),button('下载 .inp','small green',()=>download(text,file.out),'down'));
+}
+function showPaths(){
+ pop('路径设置');
+ const original=presetText(),fields=describePaths(original,opt),inputs=new Map();
+ const intro=node('p','pathIntro','请填写计算主机上的文件名或完整路径。使用短文件名时，请确认 CP2K 能找到对应的库。');
+ body.append(intro);
+ const details=node('details','bulkPath');
+ details.append(node('summary','','库文件在同一目录？一键填入'));
+ const root=node('input');
+ root.setAttribute('aria-label','公共库目录');root.autocomplete='off';root.spellcheck=false;
+ root.placeholder='例如 /opt/cp2k/data 或 ./';
+ const row=node('div','row');
+ const fillError=node('div','err');fillError.setAttribute('role','alert');
+ row.append(root,button('填入','small',()=>{
+  const dir=root.value.trim();
+  if(!dir||/["\x00-\x1f]|\$\{/.test(dir)){
+   fillError.textContent='请填写有效的目录，无需添加引号。';root.focus();return;
+  }
+  fillError.textContent='';
+  const sep=dir.includes('\\')&&!dir.includes('/')?'\\':'/';
+  const folder=dir.replace(/[/\\]+$/,'')+sep;
+  for(const f of fields){
+   const input=inputs.get(f.name),filename=(input.value.trim()||f.value).split(/[/\\]/).pop();
+   if(filename)input.value=folder+filename;
+   input.removeAttribute('aria-invalid');
+  }
+  details.open=false;error.textContent='';
+ }));
+ details.append(row,fillError);body.append(details);
+ for(const f of fields){
+  const input=field(f.label,f.optional?'可选，留空沿用模板':f.value,pathOverrides[f.name]??f.value);
+  input.name=f.name;input.dataset.group=f.group;input.required=!f.optional;
+  input.parentElement.classList.add('pathField');
+  input.before(node('span','keyword mono',f.group==='aux'?'ADMM · '+f.key:f.key));
+  if(f.duplicate)input.after(node('small','','修改主基组后，模板中同名的两条引用会合并为一条。'));
+  input.oninput=()=>{input.removeAttribute('aria-invalid');error.textContent=''};
+  inputs.set(f.name,input);
+ }
+ const tip=queue.length?'应用后将按新路径重新转换当前 '+queue.length+' 份文件。':'应用后，对下一批拖入的文件生效。';
+ body.append(node('div','pathHint',tip+' 路径只对当前阶段生效。更换模板或刷新后恢复默认值。'));
+ const error=node('div','err');error.setAttribute('role','alert');body.append(error);
+ function savePaths(){
+  const changes={};
+  error.textContent='';
+  for(const f of fields){
+   const input=inputs.get(f.name),v=input.value.trim();
+   if((!v&&!f.optional)||/[\x00-\x1f\x7f"]|\$\{/.test(v)||
+      (v&&['','.','..'].includes(v.split(/[/\\]/).pop()))){
+    error.textContent=!v?f.label+'不能为空。':f.label+'填写有误，请检查文件名、双引号或变量。';
+    input.setAttribute('aria-invalid','true');input.focus();return;
+   }
+   if(v!==f.value)changes[f.name]=v;
+  }
+  try{
+   const next=applyPaths(original,changes,opt);
+   const checked=inspectTemplate(next,opt);
+   activeText=next;meta=checked;pathOverrides=changes;
+   queue.forEach(update);render();modal.close();
+   note((Object.keys(changes).length?'已应用自定义路径':'已使用模板默认路径')+
+        (queue.length?'，已重新转换 '+queue.length+' 份文件':''));
+  }catch(e){error.textContent=e.message}
+ }
+ actions(button('恢复默认路径','link',()=>{
+   for(const f of fields){const input=inputs.get(f.name);input.value=f.value;input.removeAttribute('aria-invalid')}
+   root.value='';fillError.textContent='';error.textContent='';details.open=false;
+  }),button('取消','small',()=>modal.close()),button('应用路径','small green',savePaths));
+ body.lastChild.classList.add('pathActions');
+}
+function showTemplate(){
+ pop('计算模板');
+ const h=node('strong','mono',template.name);body.append(h);
+ addText('计算参数',(opt?'MAX_ITER '+meta.max_iter+'  ·  ':'')+'MAX_SCF '+meta.max_scf+'  ·  NGRIDS '+meta.ngrids+'  ·  CUTOFF '+meta.cutoff);
+ if(opt&&!seeded)addText('模板初猜',template===OPT?'保留七种元素各自的 KIND、U 值和 ATOMIC 初猜，不写入 MAGNETIZATION。':'保留自选模板的 KIND 和初猜设置。');
+ else if(opt)addText('方案 B · 逐位初猜','按 4.2 Å 内的三个金属近邻构造近似 Néel 排列，并调整少数位点匹配多重度。Mn ±5、Fe ±4、Co ±3、Ni ±2。Mg、P、S 不指定磁矩。');
+ else addText('从 restart 继承','保留优化后的晶胞、原子顺序、自旋与电荷，按元素匹配辅助基组。HSE、ADMM 和 DOS 设置来自当前模板。');
+ if(describePaths(activeText,opt).some(f=>f.duplicate)){
+  body.append(node('p','tip','当前模板保留两条主基组引用。切换计算主机时，请先核对库文件名和路径。'));
+ }
+ body.append(node('h3','','计算文件路径'));
+ const ul=node('ul','mono');
+ for(const path of meta.paths)ul.append(node('li','',path));
+ if(!meta.paths.length)ul.append(node('li','','未找到显式路径'));
+ body.append(ul,button('修改路径','link',showPaths));
+ addText('更换模板',(opt?'选择七种元素各一个 KIND、固定 C 的 PBE+U 结构优化 .inp。':'选择完整的 HSE DOS 单点 .inp。')+'将沿用新模板的步数和路径重新转换当前列表，保留每份文件的输出设置。');
+ const buttons=[button('选择 .inp 模板','small green',()=>$('template').click(),'swap')];
+ if(template!==builtin())buttons.unshift(button('恢复内置','small',()=>changeTemplate(builtin())));
+ actions(...buttons);
+}
+$('paths').onclick=$('inspect').onclick=showPaths;
+$('swap').onclick=showTemplate;
+$('showHelp').onclick=()=>{
+ pop('使用说明');
+  addText('01　结构优化','拖入含 Mg、Mn、Fe、Co、Ni、P、S 的 .vasp 文件。支持 Cartesian 和 Direct。内置默认模板采用 PBE+U、D3(BJ)、600 Ry 和固定 C 的 CELL_OPT，MAX_ITER 为 500，MAX_SCF 为 700。');
+  addText('磁矩与多重度','默认沿用 ATOMIC 初猜，不指定逐位磁矩。按赝势价电子数和电荷自动选择偶电子 1、奇电子 2。可点击单份结果的多重度修改。多重度为 1 时，正负局域磁矩可以抵消。请检查收敛后的自旋分布。');
+  addText('逐位分配 · 方案 B','保留原有近邻初猜和内置模板，MAX_ITER 与 MAX_SCF 均为 2000。切换方案会重新生成当前列表。两个内置方案分别保留各自的路径设置。');
+ addText('02　HSE DOS','确认优化收敛后，拖入 GEO_OPT 或 CELL_OPT 的文本 .restart。需含显式 A/B/C、内嵌坐标、KIND 与原子总数。继承源文件的多重度，移除 +U，补充 AUX_FIT。请另行准备与终态匹配的 WFN，在输出设置中核对引用。');
+  addText('计算节点','连接私有库后可选择节点，自动替换模板内已有的 UZH 基组路径。两个阶段各自保存节点设置。登记前可核对编号、配比、阶段、目标批次和节点。登记不会提交计算。');
+  addText('路径和模板','两个阶段各自保留列表和设置。可修改路径或单独拖入 .inp 模板。短文件名要求 CP2K 能找到相应数据文件。网页无法验证服务器路径或判断收敛。');
+ addText('下载','每次最多 256 份，共 128 MiB。ZIP 只含当前阶段转换成功的输入文件。');
+ body.append(node('p','tip','文件只在当前页面内存里处理。刷新或关闭前，请先下载需要的结果。'));
+ actions(button('知道了','small green',()=>modal.close()));
+};
+function changeTemplate(next){
+ if(!opt&&next!==DEFAULT)next={...next,text:useWorkingDirectory(next.text)};
+ const checked=inspectTemplate(next.text,opt);
+ cluster='';spinPaths.clear();
+ template=next;activeText=next.text;meta=checked;pathOverrides={};
+ queue.forEach(update);render();modal.close();note('已切换模板'+(queue.length?'，并重新转换 '+queue.length+' 份文件':''));
+}
+function render(){
+ $('modeOpt').setAttribute('aria-pressed',String(opt));
+ $('modeHse').setAttribute('aria-pressed',String(!opt));
+ $('spinPanel').hidden=!opt;
+ $('spinDefault').textContent=opt&&template!==builtin()?'模板初猜':'CP2K 默认';
+ $('spinDefault').setAttribute('aria-pressed',String(!seeded));
+ $('spinSeed').setAttribute('aria-pressed',String(seeded));
+ $('seedInfo').hidden=!opt||template!==SEED_OPT;
+ $('seedInfo').textContent='方案 B 沿用旧模板，MAX_ITER 和 MAX_SCF 均为 2000。'+
+   (basisEdited()?'已使用自定义基组路径。':'请核对基组目录。');
+ $('station').value=cluster;
+ $('station').hidden=!stations.length;
+ $('pathInfo').textContent=basisEdited()?'自定义基组路径':cluster?'已应用节点基组目录':stations.length?'使用模板中的路径':'使用模板路径，可手动设置';
+
+ for(const [i,id] of ['modeHse','modeOpt'].entries()){
+   const badge=$(id).querySelector('.count'),size=i===+opt?queue.length:stages[i].queue.length;
+   badge.textContent=size;badge.hidden=!size;
+ }
+ $('from').textContent=opt?'VASP':'RESTART';
+ $('to').textContent=opt?'CELL OPT':'HSE DOS';
+ $('ext').textContent=opt?'.vasp':'.restart';
+ $('intro').textContent=opt?(seeded?'按近邻分配逐位磁矩，支持批量转换':'自动计算多重度，支持 Cartesian 和 Direct'):'支持 GEO_OPT / CELL_OPT，可批量转换';
+ $('files').accept=opt?'.vasp,.txt':'.restart,.bak-1,.bak-2,.bak-3,.txt';
+ $('templateName').textContent=template===builtin()?(opt?'HEPS₃ · PBE+U · D3(BJ)':'HEPS₃ · HSE DOS'):template.name;
+ $('templateName').title=template.name;
+ const custom=Object.keys(pathOverrides).length>0;
+ $('sourceTag').textContent=template===builtin()?'内置':'自选';
+ $('paths').classList.toggle('customPaths',custom);
+ const abs=meta.paths.some(p=>/^(?:\/|[A-Za-z]:[\\/])/.test(p));
+ $('meta').textContent=(opt?'MAX_ITER '+meta.max_iter+'  ·  ':'')+'MAX_SCF '+meta.max_scf+'  ·  '+meta.cutoff+(/^[\d+.Ee-]+$/.test(meta.cutoff)?' Ry':'')+'  ·  '+(custom?'自定义路径':cluster?hostName():abs?'核对路径':'相对路径');
+ $('drop').classList.toggle('compact',queue.length>0);
+ $('pickText').textContent=queue.length?'继续添加':'选择文件';
+ $('results').hidden=!queue.length;
+ $('list').replaceChildren();
+ const good=queue.filter(f=>f.result),bad=queue.length-good.length;
+ $('counter').textContent='已转换 '+good.length+' / '+queue.length+(bad?'，'+bad+' 份待检查':'');
+ $('getZip').hidden=!good.length||queue.length===1;
+ $('getZip').textContent='打包下载 ('+good.length+')';
+ $('registerAll').hidden=good.length<2||parent===window;
+ $('registerAll').textContent='批量登记 ('+good.length+')';
+ const names=new Set(),projects=new Set();
+ let collision=false;
+ for(const file of queue){
+  const card=node('article','file'+(file.error?' error':''));
+  const head=node('div','fileHead');
+  const del=button('','remove',()=>{queue=queue.filter(f=>f!==file);render()},'close');
+  del.setAttribute('aria-label','移除 '+file.name);del.title='移除';
+  head.append(node('strong','mono',file.name),del);card.append(head);
+  const buttons=node('div','fileBtns');
+  if(file.error){
+   card.append(node('div','err',file.error));
+   if(!file.readError)buttons.append(button('输出设置','small',()=>edit(file)));
+   buttons.append(button('切换模板','small',showTemplate));
+  }else{
+   const r=file.result.report;
+   let name=file.result.name,j=1;
+   while(names.has(name.normalize().toLowerCase()))name=file.result.name.slice(0,-4)+'_'+(++j)+'.inp';
+   file.out=name;names.add(name.normalize().toLowerCase());
+   if(j>1||projects.has(r.project))collision=true;
+   projects.add(r.project);
+   card.append(node('div','fileOutput','→ '+file.out));
+   const info=node('div','fileInfo',r.atom_count+' 个原子 · '+(opt?r.electrons+' 个价电子':Object.keys(r.kind_counts).length+' 种 KIND · '+(r.uks?'UKS':'RKS'))+' · ');
+   if(opt)info.append(button('多重度 '+r.multiplicity+(file.opts.multiplicity?'（手动）':'（自动）'),'link',()=>edit(file,true)));
+   else info.append('多重度 '+r.multiplicity+' · '+(basisEdited()?'自定义基组路径':hostName()));
+   card.append(info);
+   buttons.append(button('预览','small',()=>preview(file)),button('输出设置','small',()=>edit(file)),
+                  button('下载 .inp','small green',()=>download(file.result.text,file.out),'down'));
+   if(parent!==window)buttons.append(button('登记到清单','small',()=>register([file])));
+  }
+  card.append(buttons);
+  if(file.result){
+   const r=file.result.report;
+   if(r.inferred_aux.length)card.append(node('div','warn','需核对推断的 AUX_FIT：'+r.inferred_aux.join('、')));
+   if(!opt)card.append(node('div','warn','请核对优化终态及匹配的 WFN：'+r.wavefunction));
+  }
+  $('list').append(card);
+ }
+ $('duplicates').hidden=!collision;
+ $('duplicates').textContent='存在重名文件或项目。重复下载名已加序号，请在不同目录运行，避免覆盖。';
+}
+async function read(file){
+ if(!file.size)throw Error('文件为空，请重新选择');
+ if(file.size>40*1024*1024)throw Error('单份文本超过 40 MiB，请检查是否误选了波函数或输出日志');
+ let data=await file.arrayBuffer();
+ try{return new TextDecoder('utf-8',{fatal:true}).decode(data)}catch{throw Error('无法按 UTF-8 文本读取，请检查文件格式')}
+}
+async function addFiles(files){
+ if(!files.length||busy)return;
+ busy=true;for(const id of ['browse','modeOpt','modeHse','clear','paths','inspect','swap','spinDefault','spinSeed','station'])$(id).disabled=true;
+ try{
+  const templates=files.filter(f=>/\.inp$/i.test(f.name));
+  if(templates.length){
+   if(files.length!==1)throw Error('请单独拖入一个 .inp 模板，然后再添加结构文件。未更改当前列表。');
+   changeTemplate({name:files[0].name,text:await read(files[0])});return;
+  }
+  const hasVasp=files.some(f=>/\.vasp$/i.test(f.name)),hasRestart=files.some(f=>/\.restart(?:\.bak-\d+)?$/i.test(f.name));
+  if(hasVasp&&hasRestart)throw Error('请按阶段分批拖入 .vasp 和 .restart，两个列表会分别保留。');
+  if(hasVasp||hasRestart)switchMode(hasVasp);
+  if(queue.length+files.length>256||files.reduce((n,f)=>n+f.size,0)+queue.reduce((n,f)=>n+f.source.length,0)>128*1024*1024)
+   throw Error('请分批转换，当前页面一次最多处理 256 份、共 128 MiB 文本。');
+  for(const f of files){
+   const item={name:f.name,opts:{},source:''};
+   try{
+    if(/\.(?:wfn|out|zip|gz|exe|pdf)$/i.test(f.name))throw Error(opt?'需要原始 .vasp 文件':'需要 CP2K 的文本 .restart 文件');
+    item.source=await read(f);
+   }catch(e){item.readError=e.message}
+   update(item);queue.push(item);
+  }
+  render();
+  if(queue.length>1)$('results').scrollIntoView({block:'nearest'});
+ }catch(e){
+  pop('文件未导入');body.append(node('p','err',e.message),node('p','','当前模板及已有结果保持不变。'));
+  actions(button('关闭','small',()=>modal.close()),button('选择模板','small green',()=>$('template').click()));
+ }finally{busy=false;for(const id of ['browse','modeOpt','modeHse','clear','paths','inspect','swap','spinDefault','spinSeed','station'])$(id).disabled=false}
+}
+$('drop').onclick=()=>{if(!busy)$('files').click()};
+for(const input of [$('files'),$('template')]){
+ input.onchange=()=>{
+   const files=[...input.files];input.value='';
+   if(input.id==='template'&&files.length&&!/\.inp$/i.test(files[0].name)){note('请选择 .inp 模板');return}
+   addFiles(files);
+ };
+}
+let depth=0;
+function over(e){
+ if(!Array.from(e.dataTransfer?.types||[]).includes('Files'))return false;
+ e.preventDefault();e.dataTransfer.dropEffect='copy';return true;
+}
+window.addEventListener('dragenter',e=>{if(over(e)){depth++;if(!modal.open)$('overlay').hidden=false}});
+window.addEventListener('dragover',over);
+window.addEventListener('dragleave',()=>{depth=Math.max(0,depth-1);if(!depth)$('overlay').hidden=true});
+window.addEventListener('drop',e=>{
+ e.preventDefault();depth=0;$('overlay').hidden=true;
+ if(modal.open){if($('modalTitle').textContent!=='计算模板')return;modal.close()}
+ addFiles([...e.dataTransfer.files]);
+});
+$('clear').onclick=()=>{queue=[];render()};
+// ZIP STORE，UTF-8 文件名。源文件只在内存中处理，不请求外部打包服务。
+const crcTable=Uint32Array.from({length:256},(_,i)=>{
+ let n=i;for(let k=0;k<8;k++)n=(n&1)?(0xedb88320^(n>>>1)):(n>>>1);return n>>>0;
+});
+function crc32(bytes){
+ let v=0xffffffff;for(const b of bytes)v=crcTable[(v^b)&255]^(v>>>8);return (v^0xffffffff)>>>0;
+}
+function zip(files){
+ const locals=[],central=[];let offset=0,directory=0;
+ const stamp=new Date(),time=(stamp.getHours()<<11)|(stamp.getMinutes()<<5)|(stamp.getSeconds()>>1);
+ const date=((stamp.getFullYear()-1980)<<9)|((stamp.getMonth()+1)<<5)|stamp.getDate();
+ for(const file of files){
+  const data=encoder.encode(file.result.text),filename=encoder.encode(file.out),crc=crc32(data);
+  if(filename.length>65535)throw Error('请先在输出设置中缩短文件名');
+  for(const dir of [false,true]){
+   const a=new Uint8Array(dir?46:30),d=new DataView(a.buffer),base=dir?6:4;
+   d.setUint32(0,dir?0x02014b50:0x04034b50,true);if(dir)d.setUint16(4,20,true);
+   d.setUint16(base,20,true);d.setUint16(base+2,0x800,true);
+   d.setUint16(base+6,time,true);d.setUint16(base+8,date,true);
+   d.setUint32(base+10,crc,true);d.setUint32(base+14,data.length,true);d.setUint32(base+18,data.length,true);
+   d.setUint16(base+22,filename.length,true);
+   if(dir){d.setUint32(42,offset,true);central.push(a,filename);directory+=a.length+filename.length}
+   else locals.push(a,filename,data);
+  }
+  offset+=30+filename.length+data.length;
+ }
+ const tail=new Uint8Array(22),d=new DataView(tail.buffer);
+ d.setUint32(0,0x06054b50,true);d.setUint16(8,files.length,true);d.setUint16(10,files.length,true);
+ d.setUint32(12,directory,true);d.setUint32(16,offset,true);
+ return new Blob([...locals,...central,tail],{type:'application/zip'});
+}
+$('getZip').onclick=()=>{
+ try{
+  const good=queue.filter(x=>x.result);if(!good.length)return;
+  download(zip(good),(opt?'CELL_OPT_':'HSE_DOS_')+good.length+'.zip','application/zip');
+  if(good.length!==queue.length)note('已打包成功的 '+good.length+' 份，失败项未打包');
+ }catch(e){note(e.message)}
+};
+render();
+})();
+</script>
+</body>
+</html>

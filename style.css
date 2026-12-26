@@ -1,4 +1,22 @@
 *{box-sizing:border-box}
+.hero-title{flex-wrap:wrap}
+.batch-switch{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--muted)}
+.batch-switch select{font-weight:600;min-width:104px;width:auto;cursor:pointer;background:var(--paper);border:1px solid var(--edge);padding:6px 10px;border-radius:8px;color:var(--accent)}
+.batch-switch select:disabled{cursor:wait}
+body:has(#workshop:not([hidden])){display:flex;flex-direction:column;height:100dvh}
+#workshop:not([hidden]){flex:1;min-height:0;display:flex;flex-direction:column}
+.workshop-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;padding-block:11px}
+.workshop-bar a{margin-left:auto}
+#converter{width:100%;border:0;min-height:0;flex:1}
+@media(max-width:850px){
+  header .bar{flex-wrap:wrap;gap:0;height:auto;padding-top:9px}
+  header nav{display:flex;order:3;justify-content:center;gap:30px;width:100%;height:45px}
+  .workshop-bar #workshopNote{order:3;width:100%;font-size:12px}
+}
+@media(max-width:480px){
+  .hero-title .batch-switch{order:3;flex-basis:100%}
+  #intro .muted{font-size:12px;gap:4px;flex-wrap:wrap}
+}
 :root{--bg:#f4f7f8;--paper:#fff;--ink:#162938;--muted:#617383;--soft:#8593a1;--edge:#dfe6eb;--line:#e9eef2;--wash:#f7f9fb;--accent:#087d70;--deep:#096458;--tint:#e6f6f1;--blue:#3974ca;--neg:#c04444;--shadow:0 2px 5px #19395104;--mono:"Cascadia Mono",Consolas,"SFMono-Regular",monospace;--radius:15px;color-scheme:light}
 :root[data-theme=dark]{--bg:#10181e;--paper:#18242d;--edge:#33434e;--line:#283843;--wash:#202f39;--ink:#eef6fa;--muted:#a0b3c1;--soft:#94a5b4;--accent:#53d5ba;--deep:#85ead8;--tint:#173e3c;--blue:#82afff;--neg:#ff9292;--shadow:none;color-scheme:dark}
 body{font:14px/1.55 Inter,"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;color:var(--ink);background:var(--bg);margin:0;font-variant-numeric:tabular-nums}
