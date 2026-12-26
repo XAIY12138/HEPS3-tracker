@@ -1,8 +1,8 @@
-import {validateData,activeClusters,clusterName,escapeHTML as h} from './model.js?v=5'
-import {$,options,chemistry} from './views.js?v=5'
-import {icon} from './icons.js?v=5'
+import {validateData,activeClusters,clusterName,escapeHTML as h} from './model.js?v=6'
+import {$,options,chemistry} from './views.js?v=6'
+import {icon} from './icons.js?v=6'
 
-const labels={status:'状态',owner:'负责人',cluster:'集群',jobId:'作业号',path:'计算目录',resultPath:'结果位置',submittedAt:'提交时间',startedAt:'开始时间',endedAt:'结束时间',durationSeconds:'计算时间',cores:'核数',nodes:'节点数',gapEv:'带隙',magneticMoment:'磁矩情况',energyHa:'总能量',notes:'备注'}
+const labels={status:'状态',owner:'负责人',cluster:'集群',jobId:'作业号',path:'计算目录',resultPath:'结果位置',submittedAt:'提交时间',startedAt:'开始时间',endedAt:'结束时间',durationSeconds:'计算时间',cores:'核数',nodes:'节点数',gapEv:'带隙',magneticMoment:'磁矩情况（磁序）',magnetism:'磁矩分析',energyHa:'总能量',notes:'备注'}
 export function newTask(config,rows,{id,counts,owner='',cluster='',path=''}){
  id=id.trim().replace(/^(\d+)[pP](\d+)$/,'$1.$2')
  if(rows.some(r=>r.id===id))throw Error('已有编号 '+id+'，请核对后使用其他编号。')
@@ -26,7 +26,7 @@ export function audit(config,base,next,actor,at=new Date().toISOString()){
    const stages={...row.stages}
    for(const {key,label} of config.stages){
      const before=prev?.stages[key]||{status:'todo'},after=stages[key]
-     const diff=Object.keys(labels).filter(k=>before[k]!==after[k])
+     const diff=Object.keys(labels).filter(k=>k==='magnetism'?JSON.stringify(before[k])!==JSON.stringify(after[k]):before[k]!==after[k])
      if(!diff.length)continue
      if(diff.includes('owner')&&before.owner&&before.owner!==actor)
        throw Error(label+' 已由 '+before.owner+' 负责，请本人释放或转交。')

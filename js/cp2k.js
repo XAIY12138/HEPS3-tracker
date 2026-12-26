@@ -10,7 +10,7 @@ function readTimestamp(value) {
   return { iso, ms: date.getTime() };
 }
 
-function createParser() {
+export function createParser() {
   const result = { runs: [], unmatchedStarts: 0, unmatchedEnds: 0 };
   let start = null;
   let tail = '';

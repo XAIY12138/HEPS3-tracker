@@ -1,11 +1,12 @@
 
-import {escapeHTML as h,nextStage,formatDuration,durationHours,activeClusters} from './model.js?v=5'
-import {stageGap} from './gaps.js?v=5'
-import {stageTiming} from './timings.js?v=5'
-import {icon} from './icons.js?v=5'
-import {$,chemistry,fractions,options} from './views.js?v=5'
+import {escapeHTML as h,nextStage,formatDuration,durationHours,activeClusters} from './model.js?v=6'
+import {stageGap} from './gaps.js?v=6'
+import {renderMoments} from './moments.js?v=6'
+import {stageTiming} from './timings.js?v=6'
+import {icon} from './icons.js?v=6'
+import {$,chemistry,fractions,options} from './views.js?v=6'
 
-export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,edit}){
+export function editRow({config:c,row,stage,output,store,modal,report,save,mode,actor,edit}){
  if(mode==='board'){
    modal({title:'组分 '+row.id,html:`<p class="formula">${chemistry(row,c)}</p><p class="hint">${fractions(row,c)}</p>`+
      c.stages.map(({key,label})=>{
@@ -25,8 +26,8 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
  const dialog=$('#dialog')
  modal({title:'组分 '+row.id,style:'sheet',html:`<div class="row-between"><span class="formula">${chemistry(row,c)}</span><small>${c.metalSites} 个金属位点</small></div>
  <p class="hint">${fractions(row,c)}</p>
- ${!edit?'<p class="form-note">当前数据只读。请连接可写的私有仓库或打开本机私有数据后编辑。</p>':''}
- ${local?`<label class="flex signer">我的署名<input id="editorActor" maxlength="40" autocomplete="off" value="${h(actor)}" placeholder="认领前填写，留空记为本机"></label>`:''}
+ ${!edit?'<p class="form-note">当前体系只读，可查看计算记录和导出磁矩。</p>':''}
+ ${local&&edit?`<label class="flex signer">我的署名<input id="editorActor" maxlength="40" autocomplete="off" value="${h(actor)}" placeholder="认领前填写，留空记为本机"></label>`:''}
  <div class="tabs"></div><div id="stageFields"></div>
  <button class="link pad-top" id="history">${icon('clock')} 查看修改历史</button><div id="historyList"></div>`,
  buttons:edit?'':'<button class="btn" data-close>关闭</button>',confirm:edit?'保存记录':'',onConfirm:async()=>{
@@ -39,7 +40,7 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
  }})
  function collect(){
   if(!edit)return
-  if($('#stageTiming').dataset.reading==='true')throw Error('正在读取计算时间，请稍后再操作。')
+  if($('#stageTiming').dataset.reading==='true')throw Error('正在读取时间与磁矩，请稍后再操作。')
   const s={...draft.stages[key]}
   for(const el of fields().querySelectorAll('[data-field]')){
    if(!el.reportValidity())throw Error('请检查输入内容。')
@@ -89,7 +90,8 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
    <button type="button" class="icon" id="copyPath" aria-label="复制计算目录" title="复制计算目录">${icon('copy')}</button></div></div>
   ${edit?'<div class="full" id="stageTiming"></div>':''}
   <label class="field">计算时间（小时）<input type="number" data-field="durationHours" min="0" step="any" value="${h(durationHours(s.durationSeconds))}" placeholder="拖入 .out 或手动填写" ${disabled}></label>
-  <label class="field">磁矩情况<input type="text" data-field="magneticMoment" autocomplete="off" value="${h(s.magneticMoment)}" placeholder="如 AFM，净磁矩 0 μB" ${disabled}></label>
+  <label class="field">磁序 · 手动确认<input type="text" data-field="magneticMoment" autocomplete="off" value="${h(s.magneticMoment)}" placeholder="如 FM、AFM 或待确认" ${disabled}></label>
+  <section class="full moments" id="magneticData" hidden></section>
   ${edit?'<div class="full" id="stageGap"></div>':''}
   <label class="field full">带隙（eV）<input type="number" data-field="gapEv" min="0" step="any" value="${h(s.gapEv)}" ${disabled}></label></div>`
   const path=$('#calcPath'),cover=$('#pathCover'),toggle=$('#showPath'),copy=$('#copyPath')
@@ -112,6 +114,8 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
     if(current===token)copy.innerHTML=icon('check')
    }catch{report('路径为空或剪贴板不可用，请先显示路径再复制。')}
   }
+  const moments=table=>renderMoments($('#magneticData'),table,row.id,key)
+  moments(s.magnetism)
   if(!edit)return
   const owner=get('owner'),status=get('status'),claim=$('#claim')
   function assignment(){
@@ -134,8 +138,20 @@ export function editRow({config:c,row,stage,store,modal,report,save,mode,actor,e
   fields().oninput=e=>{
     if(['owner','status'].includes(e.target.dataset.field))assignment()
   }
-  stageTiming($('#stageTiming'),row.id,stageInfo,get('durationHours'))
-  stageGap($('#stageGap'),row.id,stageInfo,get('gapEv'))
+  const readOutput=stageTiming($('#stageTiming'),row.id,stageInfo,get('durationHours'),row,c,table=>{
+    if(current!==token)return
+    if(table)s.magnetism=table
+    else if(original.magnetism)s.magnetism=original.magnetism
+    else delete s.magnetism
+    moments(s.magnetism)
+  })
+  if(output){
+    const file=output
+    output=null
+    $('#stageTiming').scrollIntoView({block:'nearest'})
+    readOutput([file])
+  }
+  stageGap($('#stageGap'),row.id,stageInfo,get('gapEv'),row,c)
  }
  draw()
  $('.tabs').onclick=e=>{

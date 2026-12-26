@@ -1,7 +1,8 @@
-import {readDos,dosId,applyGaps} from './dos.js?v=5'
-import {escapeHTML as h} from './model.js?v=5'
-import {icon} from './icons.js?v=5'
-import {$,options} from './views.js?v=5'
+import {identifyOutput,checkComposition} from './outputs.js?v=6'
+import {readDos,applyGaps} from './dos.js?v=6'
+import {escapeHTML as h} from './model.js?v=6'
+import {icon} from './icons.js?v=6'
+import {$,options} from './views.js?v=6'
 
 const round=v=>Number(v.toFixed(3))
 function chooser(container,multiple,read){
@@ -99,7 +100,7 @@ function preview(container,curve,change){
  return value
 }
 
-export function stageGap(box,id,stage,field){
+export function stageGap(box,id,stage,field,row,config){
  const area=document.createElement('div'),out=document.createElement('div')
  box.append(area,out)
  let serial=0
@@ -108,7 +109,8 @@ export function stageGap(box,id,stage,field){
    out.className='dos-output';out.textContent='正在读取…'
    try{
      if(files.length!==1)throw Error('请拖入一份 .dos 文件。批量处理请用总览的「读取带隙」。')
-     const file=files[0],target=dosId(file.name)
+     const file=files[0],target=identifyOutput(file.name).id
+     checkComposition(file.name,row,config)
      if(target&&target!==id)throw Error('文件编号 '+target+' 与当前组分 '+id+' 不符，未填入。')
      const curve=await readDos(file)
      if(index!==serial||!out.isConnected)return
@@ -163,7 +165,7 @@ export function importGaps({state:{config,data},modal,report,files=[],commit}){
      const {file,node}=item
      const graph=node.querySelector('.preview')
      try{
-       const id=dosId(file.name),curve=await readDos(file)
+       const id=identifyOutput(file.name).id,curve=await readDos(file)
        if(!node.isConnected)continue
        item.get=preview(graph,curve,()=>update())
        if(commit){
@@ -177,10 +179,12 @@ export function importGaps({state:{config,data},modal,report,files=[],commit}){
          item.check=target.querySelector('input');item.id=target.querySelector('.id');item.stage=target.querySelector('.stage')
          function select(auto=false){
            const record=data.compositions.find(r=>r.id===item.id.value)?.stages[item.stage.value]
-           const mismatch=id&&item.id.value&&id!==item.id.value
+           let mismatch=''
+           if(record)try{checkComposition(file.name,data.compositions.find(r=>r.id===item.id.value),config)}
+           catch(e){mismatch=e.message}
            item.check.disabled=!record||!!mismatch
            item.check.checked=auto&&!item.check.disabled&&record.gapEv==null&&item.get()!=null
-           target.querySelector('span').textContent=mismatch?'文件编号与组分不符，请核对。':!record?'请指定组分和阶段':record.gapEv!=null?'替换已有的 '+record.gapEv+' eV':'保存此带隙'
+           target.querySelector('span').textContent=mismatch?mismatch:!record?'请指定组分和阶段':record.gapEv!=null?'替换已有的 '+record.gapEv+' eV':'保存此带隙'
            update()
          }
          item.id.onchange=item.stage.onchange=()=>select()

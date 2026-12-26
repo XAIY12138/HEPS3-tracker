@@ -1,35 +1,46 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData,activeClusters} from './model.js?v=5'
-import {batchLabel,summarize,summaryCSV} from './allbatches.js?v=5'
-import {registerInputs} from './register.js?v=5'
-import {demo} from './demo.js?v=5'
-import {icon} from './icons.js?v=5'
-import {GitHubStore} from './github.js?v=5'
-import {editRow} from './editor.js?v=5'
-import {importCompositions} from './imports.js?v=5'
-import {importGaps} from './gaps.js?v=5'
-import {audit,addTask,locations} from './tasks.js?v=5'
-import {boardRepo,boardStore} from './board.js?v=5'
-import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=5'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData,activeClusters} from './model.js?v=6'
+import {systemKey,parseElements} from './systems.js?v=6'
+import {identifyOutput,checkComposition} from './outputs.js?v=6'
+import {registerInputs} from './register.js?v=6'
+import {demo} from './demo.js?v=6'
+import {icon} from './icons.js?v=6'
+import {GitHubStore} from './github.js?v=6'
+import {editRow} from './editor.js?v=6'
+import {importCompositions} from './imports.js?v=6'
+import {importGaps} from './gaps.js?v=6'
+import {audit,addTask,locations} from './tasks.js?v=6'
+import {boardRepo,boardStore} from './board.js?v=6'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=6'
 
-let snapshot,state,axis,store,mode,filtered=[],f,timer,saving=false
-const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',summary:'GitHub 私有库',local:'本机私有数据'}
+let snapshot,state,axis,metric,store,mode,filtered=[],f,timer,saving=false
+const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
 let frame=$('#converter')
-let batches=[1],switching=false,port,presets,storeCanWrite=false
-const shared=()=>mode==='github'||mode==='summary'
-const currentBatch=()=>mode==='summary'?0:store?.batch||1
+let systems=[],switching=false,port,presets,storeCanWrite=false
+const shared=()=>mode==='github'
+const currentKey=()=>systemKey(state.config)
+const archived=()=>!!state.data.system?.archived
+const locked=()=>archived()||!!store?.legacy
 let actor='',nickname='',writable=false,checkedAt=0,checking=null,pending=null,publicRepo=''
 const dialog=$('#dialog')
 const localKey=document.querySelector('meta[name=local-session]')?.content
-function localStore(){
+function localStore(key=''){
+ let systems=[]
  async function request(body){
-   const reply=await fetch('/__data',{method:body?'POST':'GET',headers:{'X-HEPS3':localKey,'Content-Type':'application/json'},body:body&&JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit'})
-   if(!reply.ok)throw Error(({409:'记录已被其他人更新，未覆盖。请保留修改内容并刷新后再试。',423:'有其他程序正在写入，请稍后重试。',413:'数据过大，本地写入上限为 16 MiB。'})[reply.status]||'无法访问本机私有数据，请检查启动窗口和数据文件。')
+   const url='/__data'+(!body&&key?'?system='+encodeURIComponent(key):'')
+   const reply=await fetch(url,{method:body?'POST':'GET',headers:{'X-HEPS3':localKey,'Content-Type':'application/json'},body:body&&JSON.stringify({...body,systemKey:key}),cache:'no-store',redirect:'error',credentials:'omit'})
+   if(!reply.ok)throw Error(({409:'体系已存在或数据版本已变化，请刷新后再试。',403:'当前体系只读或无权修改。',423:'数据被锁定，请刷新后重试。',413:'数据超出本地写入上限。'})[reply.status]||'无法访问本机私有数据，请检查启动窗口和数据文件。')
    const value=await reply.json()
+   if(body?.action==='create')return value.key
    validateData(value.config,value.data)
+   key=systemKey(value.config)
+   systems=value.systems||[{key,legacyBatch:0}]
    return value
  }
- return {load:()=>request(),save:(_,data)=>request({data,version:state.version}),clear:()=>{}}
+ return {load:()=>request(),save:(_,data)=>request({data,version:snapshot.version}),clear:()=>{},
+   get systems(){return systems},openSystem:localStore,
+   createSystem:(elements,metalSites)=>request({action:'create',elements,metalSites}),
+   setArchived:archived=>request({action:'archive',archived,version:snapshot.version})}
 }
 function notify(message){
  clearTimeout(timer);$('#toast').textContent=message;$('#toast').hidden=false
@@ -71,11 +82,12 @@ function reset(){
 function useSnapshot(value){
  snapshot=value
  state=workflowView(value)
+ writable=storeCanWrite&&!locked()
 }
-function setSource(next,client,payload,identity,keepBatches=false){
- if(next!=='summary')validateData(payload.config,payload.data,{publicView:next==='board'})
- if(!keepBatches){
-   batches=[1]
+function setSource(next,client,payload,identity,keepSystems=false){
+ validateData(payload.config,payload.data,{publicView:next==='board'})
+ if(!keepSystems){
+   systems=[]
    presets=null
    if(shared()||mode==='local'){
      port?.close();port=null
@@ -88,18 +100,18 @@ function setSource(next,client,payload,identity,keepBatches=false){
  }
  if(client!==store)store?.clear()
  mode=next;store=client
- if(next==='summary'){snapshot=null;state=payload}
- else useSnapshot(payload)
- writable=mode==='local'||!!identity?.writable
- if(mode!=='summary')storeCanWrite=writable
+ storeCanWrite=mode==='local'||!!identity?.writable
+ useSnapshot(payload)
+ if(mode==='local')systems=client.systems
  actor=mode==='local'?nickname:identity?.login||''
  checking=pending=null;checkedAt=Date.now()
+ metric="gap"
  axis=state.config.elements.includes('Co')?'Co':state.config.elements[0]
  reset();$('#filters').hidden=true
  render()
- if(!keepBatches&&next==='github')client.listBatches().then(list=>{
-   if(client===store&&!switching){batches=list;renderBatches()}
- }).catch(()=>{if(client===store)notify('已打开第一批，批次列表读取失败，请点击刷新。')})
+ if(!keepSystems&&next==='github')client.listSystems().then(list=>{
+   if(client===store&&!switching){systems=list;renderSystems()}
+ }).catch(()=>{if(client===store)notify('已打开默认体系，其他体系列表读取失败，请点击刷新。')})
 }
 function applySnapshot(value){
  const configChanged=JSON.stringify(snapshot.config)!==JSON.stringify(value.config)
@@ -116,14 +128,13 @@ function syncLabel(error=false){
 }
 async function refresh(manual=false){
  if(!store||checking||saving||dialog.open||switching)return
- if(mode==='summary')return switchBatch(0)
  const client=store,base=state
  checking=client
  try{
    const value=await (client.poll?client.poll():client.load())
-   if(client!==store||base!==state||switching)return
-   if(mode==='github'&&client.batches.join()!==batches.join()){
-     batches=client.batches;renderBatches()
+   if(client!==store||base!==state)return
+   if(client.systems&&JSON.stringify(client.systems)!==JSON.stringify(systems)){
+     systems=client.systems;renderSystems()
    }
    checkedAt=Date.now()
    if(value){
@@ -148,7 +159,7 @@ function draw(){
  const c=state.config
  filtered=selectedRows(state.data.compositions,c,f)
  renderTable(c,filtered,f,axis,mode,writable)
- renderAnalysis(c,filtered,axis)
+ renderAnalysis(c,filtered,axis,metric)
  const active=['stage','status','cluster','element','owner'].filter(k=>f[k]).length
  const button=$('#filterToggle')
  button.innerHTML=icon('filter')+'筛选'+(active?' · '+active:'')
@@ -176,94 +187,92 @@ function render(){
  $('#foot').textContent=mode==='demo'?'示例数据仅供体验，不包含科研记录。':sourceNames[mode]+' · 计算状态由你手动确认'
  $('#clusters').hidden=mode==='board'
  $('#analysis').classList.toggle('solo',mode==='board')
- renderBatches()
+ renderSystems()
  showWorkshop()
  renderStats(c,rows)
  draw()
 }
-function renderBatches(){
- const summary=mode==='summary'
- const numbers=shared()?[0,...batches]:[1]
- const choices=numbers.map(n=>'<option value="'+n+'"'+(currentBatch()===n?' selected':'')+'>'+(n?batchLabel(n):'全部批次')+'</option>').join('')
- const create=shared()&&storeCanWrite?'<option value="new">＋ 新建批次</option>':''
- const html='<label class="batch-switch">计算批次<select data-batch-select '+(!shared()||switching?'disabled':'')+'>'+choices+create+'</select></label>'
- $('.hero-title .batch-switch')?.remove()
- $('.hero-title').insertAdjacentHTML('beforeend',html)
+function renderSystems(){
+ const active={key:currentKey(),legacyBatch:store?.legacy?store.batch:0}
+ const items=[...systems]
+ if(!items.some(s=>systemValue(s)===systemValue(active)))items.unshift(active)
+ const choices=items.map(item=>'<option value="'+h(systemValue(item))+'"'+(systemValue(item)===systemValue(active)?' selected':'')+'>'+h(item.key)+(item.legacyBatch?' · 旧清单 '+item.legacyBatch+'（只读）':'')+'</option>').join('')
+ const create=storeCanWrite?'<option value="new">＋ 新增体系</option>':''
+ const html='<label class="batch-switch">组成元素<select data-system-select '+(!store?.openSystem||switching?'disabled':'')+'>'+choices+create+'</select></label>'
+ $('.hero-title .system-tools')?.remove()
+ const archive=storeCanWrite&&!store?.legacy?'<button type="button" class="link archive-action" id="toggleArchive" '+(switching?'disabled':'')+'>'+icon('lock',14)+(archived()?'数据解封':'封存数据')+'</button>':''
+ $('.hero-title').insertAdjacentHTML('beforeend','<div class="system-tools">'+html+archive+'</div>')
+ if($('#toggleArchive'))$('#toggleArchive').onclick=toggleArchive
  $('#workshopBatch').innerHTML=html
- $('#workshopNote').textContent=summary?'请选择具体批次后登记':writable?'文件仅在本机转换，确认后登记到'+batchLabel(currentBatch()):'可直接转换文件，连接可写的私有库后可登记'
- if(summary){
-   $('.hero-title .tag').textContent='跨批汇总 · 点击记录进入对应批次'
+ $('#workshopNote').textContent=locked()?'当前体系只读，可转换文件，不能登记。':writable?'文件仅在本机转换，确认后登记到 '+currentKey():'可直接转换文件，连接可写的私有库后可登记'
+ if(locked()){
+   $('.hero-title .tag').textContent=archived()?'已封存 · 只读':'旧清单 · 只读'
    for(const id of ['gaps','add','import'])$('#'+id)?.remove()
  }
 }
-async function switchBatch(n){
- if(switching||!shared())return false
+function systemValue({key,legacyBatch}){return key+(legacyBatch?'#'+legacyBatch:'')}
+async function switchSystem(key,legacyBatch=0){
+ if(switching||!store?.openSystem)return
  const original=store
  switching=true
  $('#top').inert=true;$('#source').disabled=true
- renderBatches()
- $('#sync').textContent=n?'切换批次中…':'读取全部批次…'
- $('#workshopNote').textContent=$('#sync').textContent
+ renderSystems()
+ $('#sync').textContent='切换体系中…'
  let next
  try{
-   if(n===0){
-     const numbers=await original.listBatches(),snapshots=[]
-     for(const batch of numbers){
-       if(store!==original)return false
-       const view=await original.openBatch(batch)
-       try{snapshots.push({...await view.load(),batch})}finally{view.clear()}
-     }
-     if(store!==original)return false
-     const combined=summarize(snapshots)
-     batches=numbers
-     setSource('summary',original,combined,{login:actor,writable:false},true)
-   }else{
-     next=await original.openBatch(n)
-     const payload=await next.load(),identity=await next.identity()
-     if(store!==original)return false
-     setSource('github',next,payload,identity,true)
-   }
-   return true
+   next=await original.openSystem(key,legacyBatch)
+   const payload=await next.load(),identity=await next.identity?.()
+   if(store!==original)return
+   setSource(mode,next,payload,identity,true)
  }catch(e){
-   if(store===original)notify('无法打开'+(n?batchLabel(n):'全部批次')+'。'+e.message)
-   return false
+   if(store===original)notify('无法打开 '+key+'。'+e.message)
  }finally{
    if(next&&next!==store)next.clear()
    switching=false;$('#top').inert=false;$('#source').disabled=false
-   renderBatches();syncLabel()
+   renderSystems();syncLabel()
  }
 }
-function newBatch(){
- const n=Math.max(...batches)+1,label=batchLabel(n)
+function newSystem(){
+ if(!storeCanWrite)return
  const client=store
- modal({title:'新建'+label,html:'<p>在共享私有库创建空白批次。之前的组分和进度保持原样，新批次可以重用组分编号。</p>',confirm:'创建并切换',onConfirm:async()=>{
-   await client.createBatch(n)
+ modal({title:'新增体系',html:'<label class="field">金属元素<input id="newElements" maxlength="120" placeholder="例如 MgMnFeCoNi"></label>'+
+ '<label class="field pad-top">金属位点总数<input type="number" min="1" step="1" id="sites" value="'+state.config.metalSites+'"></label>'+
+ '<p class="hint">自动补上 PS₃。同一组元素的不同配比，请在已有体系中添加任务。</p>',confirm:'创建并切换',onConfirm:async()=>{
+   const elements=parseElements($('#newElements').value)
+   const key=await client.createSystem(elements,$('#sites').valueAsNumber)
    if(store!==client)return
-   batches.push(n);dialog.close()
-   if(await switchBatch(n))notify('已创建并打开'+label)
+   systems.push({key,legacyBatch:0})
+   dialog.close()
+   await switchSystem(key)
  }})
 }
-document.addEventListener('change',async e=>{
- if(!e.target.matches('[data-batch-select]')||switching||!shared())return
- const value=e.target.value
- e.target.value=String(currentBatch())
- if(value==='new')newBatch()
- else await switchBatch(Number(value))
-})
-async function visitRow(el){
- const {id,stage,batch}=el.dataset
- if(mode==='summary'){
-   if(!batch)return
-   if(dialog.open)dialog.close()
-   if(!await switchBatch(Number(batch)))return
- }
- openRow(id,stage)
+function toggleArchive(){
+ if(!storeCanWrite||store.legacy||switching)return
+ const client=store,expected=snapshot.data,target=!archived(),key=currentKey()
+ const action=target?'封存数据':'数据解封'
+ modal({title:action,html:'<strong>'+h(key)+' · '+expected.compositions.length+' 个组分</strong><p>'+
+   (target?'封存后，整个体系只能查看和导出。新增、修改、删除、登记和工作站录入都会暂停，直到手动解封。':'解封后，有写入权限的成员可以重新修改这个体系。')+'</p>',confirm:action,onConfirm:async()=>{
+     const value=await client.setArchived(target,expected)
+     if(store!==client)return
+     pending=null;checkedAt=Date.now();applySnapshot(value)
+     dialog.close()
+     notify(key+(target?' 已封存，只读':' 已解封'))
+   }})
 }
+document.addEventListener('change',async e=>{
+ if(!e.target.matches('[data-system-select]')||switching||!store?.openSystem)return
+ const value=e.target.value
+ renderSystems()
+ if(value==='new')return newSystem()
+ const item=systems.find(x=>systemValue(x)===value)
+ if(item)await switchSystem(item.key,item.legacyBatch)
+})
+function visitRow(el){openRow(el.dataset.id,el.dataset.stage)}
 // The preview runs without access to GitHub, the parent DOM or credentials.
 // Send only the available preset names and validated basis directory strings.
 function showWorkshop(){
  if($('#workshop').hidden)return
- if(!frame.hasAttribute('src'))frame.src='./workshop.html?v=5'
+ if(!frame.hasAttribute('src'))frame.src='./workshop.html?v=6'
  if(!port||!shared()||presets)return
  const client=store,connection=port
  const load=client.workshopPresets()
@@ -292,15 +301,15 @@ function connectWorkshop(event){
  port=link.port1;presets=null
  port.onmessage=({data:msg})=>{
    if(msg?.type!=='heps3:register'||dialog.open||saving||$('#workshop').hidden)return
-   if(switching||mode==='summary')return notify('请先选定要登记的批次。')
+   if(switching||locked())return notify('当前体系不可登记。')
    if(!writable){source();return}
-   const {config,data}=state,batch=currentBatch()
+   const {config,data}=state
    try{
      registerInputs({items:msg.items,config,rows:data.compositions,modal,report,actor,local:mode==='local',
-       batchLabel:batchLabel(batch),save:async(rows,name)=>{
-         await commit({...data,compositions:rows},'register inputs in batch '+batch,name)
+       systemLabel:currentKey(),save:async(rows,name)=>{
+         await commit({...data,compositions:rows},'register inputs in '+currentKey(),name)
          reset();draw()
-         notify('已登记到'+batchLabel(batch)+'，可返回总览查看。尚未提交计算。')
+         notify('已登记到'+currentKey()+'，可返回总览查看。尚未提交计算。')
        }})
    }catch(e){notify(e.message)}
  }
@@ -328,7 +337,7 @@ function source(intent='',files=[]){
       const data=await client.load(),user=await client.identity()
       setSource('github',client,data,user);dialog.close()
       notify(user.writable?'已连接私有数据仓库':'此账号当前仅可查看')
-      if(intent&&user.writable)queueMicrotask(()=>intent==='add'?createTask():importRows(files))
+      if(intent&&writable)queueMicrotask(()=>intent==='add'?createTask():importRows(files))
     }
     catch(e){client.clear();throw e}
  }})
@@ -338,12 +347,12 @@ function source(intent='',files=[]){
    try{
      e.target.disabled=true
      const value=await client.load()
-     if(e.target.isConnected&&dialog.open&&!saving){setSource('local',client,value);dialog.close();if(intent)intent==='add'?createTask():importRows(files)}
+     if(e.target.isConnected&&dialog.open&&!saving){setSource('local',client,value);dialog.close();if(intent&&writable)intent==='add'?createTask():importRows(files)}
    }catch(err){report(err.message)}finally{e.target.disabled=false}
  }
 }
 async function commit(next,message,name=actor){
- if(!writable)throw Error('当前数据源只读。')
+ if(!writable||locked())throw Error('当前数据源只读。')
  const client=store
  const changed=storedWorkflowData(snapshot,state,audit(state.config,state.data,next,name||'本机'))
  if(/(?:github_pat_|gh[pousr]_)[a-zA-Z0-9_]{20,}/.test(JSON.stringify(changed)))
@@ -378,10 +387,10 @@ function createTask(seed){
    }
  }})
 }
-function openRow(id,stage){
+function openRow(id,stage,output){
  const row=state.data.compositions.find(r=>r.id===id)
  if(!row)return
- editRow({config:state.config,row,stage,store,modal,report,mode,actor,edit:writable,save:async(draft,msg,name)=>{
+ editRow({config:state.config,row,stage,output,store,modal,report,mode,actor,edit:writable,save:async(draft,msg,name)=>{
   const next={...state.data,compositions:state.data.compositions.map(o=>o.id===id?draft:o)}
   await commit(next,msg,name)
  }})
@@ -446,7 +455,7 @@ const fileDrag=e=>e.dataTransfer?.types.includes('Files')
 document.addEventListener('dragover',e=>{
  if(!fileDrag(e))return
  e.preventDefault()
- if(!dialog.open&&!saving&&$('#workshop').hidden&&mode!=='summary')document.body.classList.add('file-hover')
+ if(!dialog.open&&!saving&&$('#workshop').hidden&&!locked())document.body.classList.add('file-hover')
 })
 document.addEventListener('dragleave',e=>{
  if(!e.relatedTarget)document.body.classList.remove('file-hover')
@@ -456,19 +465,31 @@ document.addEventListener('drop',e=>{
  if(!fileDrag(e)||e.defaultPrevented)return
  e.preventDefault()
  if(dialog.open||saving||switching||!$('#workshop').hidden)return
- if(mode==='summary')return notify('请先选择具体批次。')
+ if(locked())return notify('当前体系只读，不能导入文件。')
  const files=Array.from(e.dataTransfer.files)
  if(!files.length)return
  if(files.every(f=>/\.dos$/i.test(f.name)))openGaps(files)
  else if(files.every(f=>/\.(vasp|csv|txt|tsv)$/i.test(f.name)))importRows(files)
- else notify('请分开拖入组分文件（.vasp 或表格）和带隙文件（.dos）。')
+ else if(files.length===1&&/\.out$/i.test(files[0].name)){
+   if(!writable)return notify('请先打开可写的体系，再导入输出文件。')
+   const file=files[0]
+   try{
+     const {id,stage}=identifyOutput(file.name)
+     if(!id||!stage)return notify('文件名缺少编号或阶段，请打开对应阶段再拖入文件。')
+     const row=state.data.compositions.find(r=>r.id===id)
+     if(!row||!Object.hasOwn(row.stages,stage))return notify('当前体系找不到对应组分或阶段，请核对清单。')
+     checkComposition(file.name,row,state.config)
+     openRow(id,stage,file)
+   }catch(e){notify(e.message)}
+ }
+ else notify('请一次拖入一份 .out，或分开拖入组分文件和带隙文件。')
 })
 function exportRows(){
  modal({title:'导出 CSV',html:`<p>导出当前筛选的 ${filtered.length} 个组分，包含各阶段的状态、计算时间（小时）和结果。</p>
  ${mode==='board'?'':'<label class="toggle pad-top"><input id="paths" type="checkbox"><span></span>包含计算目录</label>'}
  <p class="hint">文件包含科研记录，仅保存在自己的设备上。</p>`,confirm:'下载 CSV',onConfirm:()=>{
-  const csv=(mode==='summary'?summaryCSV:toCSV)(filtered,state.config,$('#paths')?.checked)
-  const a=document.createElement('a');a.download='HEPS3-'+(currentBatch()?batchLabel(currentBatch()):'全部批次')+'-'+new Date().toISOString().slice(0,10)+'.csv'
+  const csv=toCSV(filtered,state.config,$('#paths')?.checked)
+  const a=document.createElement('a');a.download='HEPS3-'+currentKey()+'-'+new Date().toISOString().slice(0,10)+'.csv'
   a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);dialog.close()
  }})
@@ -476,7 +497,7 @@ function exportRows(){
 function allNext(){
  const c=state.config,rows=state.data.compositions
  const groups=c.stages.map(s=>({s,rs:rows.filter(r=>nextStage(r,c)?.key===s.key)})).filter(x=>x.rs.length)
- modal({title:'下一步计算',html:groups.map(({s,rs})=>`<h3 class="pad-top">${h(s.label)} · ${rs.length}</h3>${rs.map(r=>`<button data-id="${r.id}" data-stage="${s.key}" data-batch="${r.batch||''}" class="next">${r.batch?batchLabel(r.batch):''}<code>${r.id}</code>${icon('arrow')}</button>`).join('')}`).join(''),buttons:'<button class="btn" data-close>关闭</button>'})
+ modal({title:'下一步计算',html:groups.map(({s,rs})=>`<h3 class="pad-top">${h(s.label)} · ${rs.length}</h3>${rs.map(r=>`<button data-id="${r.id}" data-stage="${s.key}" class="next"><code>${r.id}</code>${icon('arrow')}</button>`).join('')}`).join(''),buttons:'<button class="btn" data-close>关闭</button>'})
 }
 function theme(dark){
  document.documentElement.dataset.theme=dark?'dark':'light'
@@ -490,7 +511,8 @@ $('#searchIcon').innerHTML=icon('search')
 $('#query').oninput=e=>{f.query=e.target.value;draw()}
 $('#unfinished').onchange=e=>{f.unfinished=e.target.checked;draw()}
 $('#filters').onchange=e=>{if(e.target.dataset.filter){f[e.target.dataset.filter]=e.target.value;draw()}}
-$('#analysis').onchange=e=>{if(e.target.id==='axis'){axis=e.target.value;draw()}}
+$('#analysis').onchange=e=>{if(e.target.id==='axis'){axis=e.target.value;draw()}
+ else if(e.target.id==='metric'){metric=e.target.value;draw()}}
 $('#filterToggle').onclick=()=>{$('#filters').hidden=!$('#filters').hidden;draw()}
 document.addEventListener('click',async e=>{
  const el=e.target.closest('[data-id],button')

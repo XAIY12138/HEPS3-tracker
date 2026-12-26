@@ -1,7 +1,7 @@
 
-import {escapeHTML as h,overall,nextStage,gap,formatDuration,activeClusters,clusterName} from './model.js?v=5'
-import {icon} from './icons.js?v=5'
-import {batchLabel} from './allbatches.js?v=5'
+import {escapeHTML as h,overall,nextStage,gap,formatDuration,activeClusters,clusterName} from './model.js?v=6'
+import {icon} from './icons.js?v=6'
+import {batchLabel} from './allbatches.js?v=6'
 const hasBatch=r=>Number.isSafeInteger(r.batch)&&r.batch>0
 const batchAttr=r=>hasBatch(r)?' data-batch="'+r.batch+'"':''
 const batchPrefix=r=>hasBatch(r)?batchLabel(r.batch)+' · ':''
@@ -95,7 +95,7 @@ export function renderTable(c,rows,f,axis,mode,writable=false){
     const quick=writable&&s.status==='claimed'
     const tip=quick?' · 右键标记为已完成':''
     const nodeLine=node?'<small class="node-name">'+h(node)+'</small>':''
-    return `<td data-id="${r.id}"${batchAttr(r)} data-stage="${key}"><button class="pill" data-id="${r.id}"${batchAttr(r)} data-stage="${key}" ${quick?'aria-haspopup="dialog" aria-keyshortcuts="Shift+F10"':''} title="${batchPrefix(r)}${h(label)} · ${h(node||'未指定集群')} · ${h(formatDuration(s.durationSeconds))}${tip}" style="--tone:${status.color||'#64748b'}">${s.status==='done'?icon('check',13):'<i class="dot"></i>'}${h(status.label)}</button>${byline(s.owner)}${nodeLine}${elapsed(s.durationSeconds)}</td>`
+    return `<td data-id="${r.id}"${batchAttr(r)} data-stage="${key}"><button class="pill" data-id="${r.id}"${batchAttr(r)} data-stage="${key}" ${quick?'aria-haspopup="dialog" aria-keyshortcuts="Shift+F10"':''} title="${batchPrefix(r)}${h(label)} · ${h(node||'未指定集群')} · ${h(formatDuration(s.durationSeconds))}${tip}" style="--tone:${status.color||'#64748b'}">${s.status==='done'?icon('check',13):'<i class="dot"></i>'}${h(status.label)}</button>${byline(s.owner)}${nodeLine}${elapsed(s.durationSeconds)}${s.magnetism?`<small class="spin-total" title="${h(s.magnetism.method)} 总磁矩">${Number(s.magnetism.total.toFixed(6))} μB</small>`:''}</td>`
  }).join('')}
  <td>${gap(r,c)!=null?'<span class="gapval">'+gap(r,c)+'</span>':'<span class="dash">—</span>'}</td>
  ${mode==='board'?'':`<td class="muted" title="${h(r.updatedAt)}">${dateText(r.updatedAt)}${byline(r.updatedBy)}</td>`}
@@ -103,13 +103,36 @@ export function renderTable(c,rows,f,axis,mode,writable=false){
  ${writable?`<button class="link remove" data-remove="${r.id}" aria-label="删除组分 ${r.id}">${icon('trash',15)}删除</button>`:''}</div></td></tr>`).join('')}</tbody></table>${rows.length?'':'<div class="empty">没有匹配的组分。<button class="link" id="clearFilters">清空筛选</button></div>'}`
  $('#count').textContent=rows.length
 }
-export function renderAnalysis(c,rows,axis){
- const points=rows.filter(r=>gap(r,c)!=null).map(r=>({id:r.id,batch:r.batch,x:(r.counts[axis]||0)/c.metalSites,y:gap(r,c)}))
+// 各计算阶段和布居方法分别作图，缺失结果不补零。
+export function plotSeries(c,rows,axis,selected='gap'){
+ const series=[{key:'gap',label:'HSE 带隙分布',unit:'eV',value:r=>gap(r,c)}]
+ for(const stage of c.stages){
+   const tables=rows.map(r=>r.stages[stage.key].magnetism).filter(Boolean)
+   for(const method of new Set(tables.map(t=>t.method))){
+     const get=r=>{
+       const t=r.stages[stage.key].magnetism
+       return t?.method===method?t:null
+     }
+     const label=stage.label+' · '+method+' · ',key=stage.key+'/'+method+'/'
+     series.push({key:key+'total',label:label+'总磁矩',unit:'μB',value:r=>get(r)?.total})
+     for(const el of c.elements){
+       if(tables.some(t=>t.method===method&&t.elements[el]))series.push({key:key+el,
+         label:label+el+' 平均 |磁矩|',unit:'μB',value:r=>get(r)?.elements[el]?.meanAbs})
+     }
+   }
+ }
+ const metric=series.find(v=>v.key===selected)||series[0]
+ const points=rows.map(r=>({id:r.id,batch:r.batch,x:(r.counts[axis]||0)/c.metalSites,y:metric.value(r)})).filter(p=>Number.isFinite(p.y))
+ return {points,metric,series}
+}
+export function renderAnalysis(c,rows,axis,selected){
+ const {points,series,metric}=plotSeries(c,rows,axis,selected)
+ const {unit}=metric
  const xs=points.map(p=>p.x),ys=points.map(p=>p.y)
  const bounds=(v,horizontal)=>{
    const min=Math.min(...v),max=Math.max(...v)
    const pad=Math.max((max-min)*.23,horizontal ? .005 : .05)
-   return [Math.max(0,min-pad),horizontal?Math.min(1,max+pad):max+pad]
+   return [horizontal||unit==='eV'?Math.max(0,min-pad):min-pad,horizontal?Math.min(1,max+pad):max+pad]
  }
  const [a,b]=bounds(xs,true),[u,v]=bounds(ys,false)
  const x=p=>56+448*(p-a)/(b-a),y=p=>164-132*(p-u)/(v-u)
@@ -118,13 +141,13 @@ export function renderAnalysis(c,rows,axis){
    const ticks=[0,.25,.5,.75,1]
    const batches=[...new Set(points.filter(hasBatch).map(p=>p.batch))].sort((a,b)=>a-b)
    const color=n=>'hsl('+((167+(n-1)*137.5)%360)+' 60% 44%)'
-   plot=`<svg class="plot" viewBox="0 0 546 214" aria-label="带隙与${axis}摩尔分数散点图">
-   <text x="12" y="13">eV</text>${ticks.map(i=>`<path class="guide" d="M56 ${164-132*i}h448"/><text x="46" y="${168-132*i}" text-anchor="end">${(u+(v-u)*i).toFixed(2)}</text><text x="${56+448*i}" y="184" text-anchor="middle">${(a+(b-a)*i).toFixed(3)}</text>`).join('')}
+   plot=`<svg class="plot" viewBox="0 0 546 214" aria-label="${h(metric.label)}与${axis}摩尔分数散点图">
+   <text x="12" y="13">${unit}</text>${ticks.map(i=>`<path class="guide" d="M56 ${164-132*i}h448"/><text x="46" y="${168-132*i}" text-anchor="end">${(u+(v-u)*i).toFixed(2)}</text><text x="${56+448*i}" y="184" text-anchor="middle">${(a+(b-a)*i).toFixed(3)}</text>`).join('')}
    <text x="280" y="209" text-anchor="middle">${axis} 摩尔分数</text>
-   ${points.map(p=>`<g data-id="${p.id}"${batchAttr(p)} tabindex="0" role="button" aria-label="${batchPrefix(p)}${p.id} · ${p.y} eV"><title>${batchPrefix(p)}${p.id} · ${axis} ${p.x.toFixed(3)} · ${p.y} eV</title><circle cx="${x(p.x)}" cy="${y(p.y)}" r="5.8"${hasBatch(p)?' style="fill:'+color(p.batch)+'"':''}/>${points.length<7?`<text class="label" text-anchor="middle" x="${x(p.x)}" y="${y(p.y)-12}">${p.y} eV</text>`:''}</g>`).join('')}</svg>`
+   ${points.map(p=>`<g data-id="${p.id}"${batchAttr(p)} tabindex="0" role="button" aria-label="${batchPrefix(p)}${p.id} · ${p.y} ${unit}"><title>${batchPrefix(p)}${p.id} · ${axis} ${p.x.toFixed(3)} · ${p.y} ${unit}</title><circle cx="${x(p.x)}" cy="${y(p.y)}" r="5.8"${hasBatch(p)?' style="fill:'+color(p.batch)+'"':''}/>${points.length<7?`<text class="label" text-anchor="middle" x="${x(p.x)}" y="${y(p.y)-12}">${Number(p.y.toFixed(4))} ${unit}</text>`:''}</g>`).join('')}</svg>`
    if(batches.length)plot+='<div class="flex" style="flex-wrap:wrap;justify-content:center">'+batches.map(n=>`<small><i class="dot" style="--tone:${color(n)}"></i> ${batchLabel(n)}</small>`).join('')+'</div>'
  }
- $('#chart').innerHTML=`<div class="row-between"><h2>HSE 带隙分布</h2><select id="axis" aria-label="横轴元素">${options(c.elements.map(e=>[e,e+' 摩尔分数']),axis)}</select></div>${plot||'<div class="empty">当前筛选结果暂无带隙数据</div>'}`
+ $('#chart').innerHTML=`<div class="plot-controls">${series.length===1?'<h2>HSE 带隙分布</h2>':`<select id="metric" aria-label="纵轴物理量">${options(series.map(m=>[m.key,m.label]),metric.key)}</select>`}<select id="axis" aria-label="横轴元素">${options(c.elements.map(e=>[e,e+' 摩尔分数']),axis)}</select></div>${plot||'<div class="empty">当前筛选结果暂无带隙数据</div>'}`
  const stages=rows.flatMap(r=>Object.values(r.stages))
  const active=activeClusters(c),ids=new Set(active.map(k=>k.id))
  const clusters=[...active,{id:'',name:'未指定集群',color:'#91a0b0'}]

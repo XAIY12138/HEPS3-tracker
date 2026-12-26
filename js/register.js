@@ -1,6 +1,6 @@
-import {activeClusters,escapeHTML as h} from './model.js?v=5'
-import {newTask} from './tasks.js?v=5'
-import {$,chemistry,options} from './views.js?v=5'
+import {activeClusters,escapeHTML as h} from './model.js?v=6'
+import {newTask} from './tasks.js?v=6'
+import {$,chemistry,options} from './views.js?v=6'
 
 function checkItems(items){
  if(!Array.isArray(items)||!items.length||items.length>256)throw Error('一次可登记 1 至 256 份输入。')
@@ -19,16 +19,16 @@ function metalCounts(item,c){
 
 const fileName=value=>typeof value==='string'&&value.length<=512&&/^[^/\\\x00-\x1f\x7f]+\.inp$/i.test(value)?value:''
 const stageKey=(item,c)=>['d3bj_600Ry','hse_dos'].includes(item?.stage)&&c.stages.find(s=>s.key===item.stage)
-const progressFields=['submittedAt','startedAt','endedAt','jobId','durationSeconds','gapEv','energyHa','magneticMoment']
+const progressFields=['submittedAt','startedAt','endedAt','jobId','durationSeconds','gapEv','energyHa','magneticMoment','magnetism']
 
-// 同一批次中按编号定位，允许一份结构分别生成优化和 DOS。任何冲突都不返回部分修改。
+// 同一体系中按编号定位，允许一份结构分别生成优化和 DOS。任何冲突都不返回部分修改。
 export function prepareRegistration({items,config:c,rows,actor='',claim=false}){
  checkItems(items)
  const name=typeof actor==='string'?actor.trim():''
  const clusters=new Set(activeClusters(c).map(k=>k.id))
  const next=rows.slice(),index=new Map(rows.map((row,i)=>[row.id,i]))
  const updated=new Set()
- if(index.size!==rows.length)throw Error('当前批次存在重复编号，请先核对组分清单。')
+ if(index.size!==rows.length)throw Error('当前体系存在重复编号，请先核对组分清单。')
  const details=Array.from(items,item=>{
    if(item?.selected===false)return {kind:'ignored',message:'不登记'}
    try{
@@ -68,7 +68,7 @@ export function prepareRegistration({items,config:c,rows,actor='',claim=false}){
  return {ready,details,errors,skipped,added,updated:updated.size,nextRows:ready?next:rows}
 }
 
-export function registerInputs({items,config:c,rows,modal,report,actor,local,batchLabel,save}){
+export function registerInputs({items,config:c,rows,modal,report,actor,local,systemLabel,save}){
  checkItems(items)
  const choices=[['','暂不指定'],...activeClusters(c).map(k=>[k.id,k.short||k.name])]
  const canClaim=c.statuses.some(s=>s.key==='claimed')
@@ -88,7 +88,7 @@ export function registerInputs({items,config:c,rows,modal,report,actor,local,bat
      <p class="hint" data-result></p></section>`
  })
  modal({title:'登记到计算追踪',style:'wide',html:`
-   <div class="saved">目标批次 · ${h(batchLabel)}</div>
+   <div class="saved">目标体系 · ${h(systemLabel)}</div>
    <p class="hint">这里只登记组分和所选阶段的节点，不提交计算。新组分默认未开始，已有计算进度会保留。</p>
    ${local?'<label class="signer">记录人<input id="registerActor" autocomplete="off" maxlength="40" placeholder="认领前请填写署名" value="'+h(actor)+'"></label>':''}
    ${canClaim?'<label class="flex pad-top"><input type="checkbox" id="registerClaim"> 我来认领勾选项中尚未分配的阶段</label>':''}

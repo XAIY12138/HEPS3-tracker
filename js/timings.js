@@ -1,14 +1,10 @@
-import {parseCp2kFile} from './cp2k.js?v=5'
-import {dosId} from './dos.js?v=5'
-import {icon} from './icons.js?v=5'
-import {durationHours,formatDuration} from './model.js?v=5'
+import {readOutput,identifyOutput,checkComposition,checkMagneticCounts} from './outputs.js?v=6'
+import {icon} from './icons.js?v=6'
+import {durationHours,formatDuration} from './model.js?v=6'
 
 // Filename hints only. Do not infer calculation status or fold restarts together.
 export function suggest(name,config,data){
- const match=name.match(/(?:^|[_-])(\d+)[p.](\d+)(?=[_.-]|$)/i)
- const id=match?match[1]+'.'+match[2]:''
- const stage=/_HSE_DOS\.out$/i.test(name)?'hse_dos':
-  /_D3BJ_600Ry(?:_ATOMIC)?\.out$/i.test(name)?'d3bj_600Ry':''
+ const {id,stage}=identifyOutput(name)
  return {id:data.compositions.some(r=>r.id===id)?id:'',stage:config.stages.some(s=>s.key===stage)?stage:''}
 }
 export function applyTimings(data,changes,now){
@@ -29,21 +25,13 @@ export function applyTimings(data,changes,now){
 
 // 文件名可同时出现 CELL_fixC、D3BJ 和 HSE_DOS，最后一步的标记优先。
 export async function readStageTiming(file,id,key){
- if(!/\.out$/i.test(file.name))throw Error('请拖入 CP2K 的 .out 文件。')
- const target=dosId(file.name)
- if(target&&target!==id)throw Error('文件编号 '+target+' 与当前组分 '+id+' 不符。')
- const stage=/(?:^|[_-])HSE(?:06)?[_-]DOS(?=[_.-])/i.test(file.name)?'hse_dos':
-   /(?:^|[_-])D3BJ(?=[_.-])/i.test(file.name)?'d3bj_600Ry':
-   /(?:^|[_-])CELL_fixC\.out$/i.test(file.name)?'cell_fixC':''
- if(stage&&stage!==key)throw Error('文件名与当前计算阶段不符，请核对后再拖入。')
- const {runs,unmatchedStarts,unmatchedEnds}=await parseCp2kFile(file)
- if(!runs.length)throw Error('未找到完整的 PROGRAM STARTED AT 和 PROGRAM ENDED AT 时间对，已保留原值。')
- return {seconds:runs.map(r=>r.durationSeconds),incomplete:!!(unmatchedStarts||unmatchedEnds)}
+ const {seconds,incomplete}=await readOutput(file,id,key)
+ return {seconds,incomplete}
 }
 
-export function stageTiming(box,id,stage,field){
+export function stageTiming(box,id,stage,field,row,config,onMoments){
  box.innerHTML=`<div class="import-box timing-drop"><div class="row-between"><div>
-   <h3>${icon('clock')} 读取计算时间</h3><p>拖入 CP2K 的 .out 文件，自动换算为小时。</p></div>
+   <h3>${icon('clock')} 读取时间和磁矩</h3><p>拖入 CP2K 的 .out，提取耗时（小时）和末次自旋布居。</p></div>
    <button type="button" class="btn">${icon('import')}选择 .out</button>
    <input type="file" accept=".out" hidden></div></div>
    <div role="status" aria-live="polite"></div>`
@@ -68,12 +56,20 @@ export function stageTiming(box,id,stage,field){
    if(!box.isConnected||box.closest('[inert]'))return
    const ticket=++serial
    box.dataset.reading='true'
-   message('正在读取计算时间…')
+   message('正在读取时间和磁矩…')
    try{
      if(files.length!==1)throw Error('请一次拖入一份 .out 文件。')
-     const {seconds,incomplete}=await readStageTiming(files[0],id,stage.key)
+     checkComposition(files[0].name,row,config)
+     const {seconds,incomplete,magnetism}=await readOutput(files[0],id,stage.key)
      if(ticket!==serial||!box.isConnected||!field.isConnected||box.closest('[inert]'))return
+     const note=document.createElement('p')
+     note.className='hint'
      function apply(index){
+       const table=magnetism[index]
+       try{checkMagneticCounts(table,row,config)}
+       catch(e){note.textContent=e.message;return}
+       onMoments(table)
+       note.textContent=(table?'已填入时间和 '+table.method+' 磁矩。':'未读到完整自旋布居表，只填入时间，保留原有磁矩。')+'磁序不变，保存记录后生效。'
        const duration=seconds[index]
        field.value=String(durationHours(duration))
        field.dataset.seconds=String(duration)
@@ -82,17 +78,18 @@ export function stageTiming(box,id,stage,field){
        try{field.dispatchEvent(new Event('input',{bubbles:true}))}
        finally{applying=false}
      }
-     message(files[0].name+' · '+(seconds.length>1?'默认填入最后一段完整运行。':'已填入计算时间。')+
-       (incomplete?'存在不完整的时间标记，未结束的运行未计入。':'')+'保存记录后生效。')
-     if(seconds.length>1){
+     const choose=seconds.length>1||incomplete
+     message(files[0].name+(incomplete?' · 有未配对的时间标记。':'')+(choose?' 请选择要录入的完整运行段。':''))
+     if(choose){
        const select=document.createElement('select')
        select.setAttribute('aria-label','选择完整运行段')
-       seconds.forEach((duration,i)=>select.add(new Option('第 '+(i+1)+' 段 · '+formatDuration(duration),String(i))))
-       select.selectedIndex=seconds.length-1
-       select.onchange=()=>apply(select.selectedIndex)
+       select.add(new Option('请选择运行段',''))
+       select.options[0].disabled=true
+       seconds.forEach((duration,i)=>select.add(new Option('第 '+(i+1)+' 段 · '+formatDuration(duration)+(magnetism[i]?' · '+magnetism[i].method:' · 仅时间'),String(i))))
+       select.onchange=()=>apply(Number(select.value))
        result.append(select)
-     }
-     apply(seconds.length-1)
+     }else apply(0)
+     result.append(note)
    }catch(err){
      if(ticket===serial&&box.isConnected)message(err.message||'文件读取失败，已保留原值。')
    }finally{
@@ -111,4 +108,5 @@ export function stageTiming(box,id,stage,field){
    e.preventDefault();e.stopPropagation();zone.classList.remove('drag')
    read([...e.dataTransfer.files])
  }
+ return read
 }

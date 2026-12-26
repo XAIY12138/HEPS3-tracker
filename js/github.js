@@ -1,4 +1,5 @@
-import { validateData, inheritsCellClaim } from './model.js?v=5';
+import { validateData, inheritsCellClaim } from './model.js?v=6';
+import { systemKey, withSystem, makeSystem, parseElements, sameElements } from './systems.js?v=6';
 
 const CONFIG = 'data/config.json';
 const isSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value);
@@ -8,6 +9,14 @@ const isRecord = value => value !== null && typeof value === 'object' && !Array.
 function batchPath(batch) {
   if (!Number.isSafeInteger(batch) || batch < 1) throw new Error('批次编号必须为正整数。');
   return batch === 1 ? 'data/compositions.json' : `data/compositions-${batch}.json`;
+}
+
+// 体系名同时用于文件路径。仓库目录和界面传入的值都要按元素重新解析。
+function keyElements(key) {
+  if (typeof key !== 'string' || !/^(?:[A-Z][a-z]?)+PS3$/.test(key)) {
+    throw new Error('组成元素名称无效。');
+  }
+  return parseElements(key);
 }
 
 function encode(data) {
@@ -130,6 +139,9 @@ export class GitHubStore {
   #token;
   #batch;
   #batches = [1];
+  #namedSystems = [];
+  #targetKey;
+  #legacy = false;
   #path;
   #expectedRepo;
   #state;
@@ -151,6 +163,34 @@ export class GitHubStore {
 
   get batch() { return this.#batch; }
   get batches() { return [...this.#batches]; }
+  get legacy() { return this.#legacy; }
+  get archived() { return this.#state?.data.value.system?.archived === true; }
+  get systemKey() { return this.#targetKey ?? (this.#state && systemKey(this.#state.config.value)); }
+  get systems() {
+    if (!this.#state) return [];
+    const primary = systemKey(this.#state.config.value);
+    return [
+      { key: primary, legacyBatch: 0 },
+      ...this.#namedSystems.filter(key => key !== primary).map(key => ({ key, legacyBatch: 0 })),
+      ...this.#batches.filter(n => n > 1).map(legacyBatch => ({ key: primary, legacyBatch })),
+    ];
+  }
+
+  async openSystem(key, legacyBatch = 0) {
+    if (!this.#state) throw new Error('请先加载私有仓库。');
+    keyElements(key);
+    const primary = systemKey(this.#state.config.value);
+    if (legacyBatch !== 0 && (key !== primary || !Number.isSafeInteger(legacyBatch) || legacyBatch < 2)) {
+      throw new Error('旧清单编号或所属体系无效。');
+    }
+    const client = await this.openBatch(legacyBatch || 1);
+    client.#targetKey = key;
+    client.#legacy = legacyBatch > 0;
+    if (key !== primary) client.#path = `data/system-${key}.json`;
+    client.#namedSystems = [...this.#namedSystems];
+    client.#batches = this.batches;
+    return client;
+  }
 
   // 各批独立持有基线和取消信号，旧批次的轮询、保存或退出均不影响新实例。
   async openBatch(number) {
@@ -208,23 +248,73 @@ export class GitHubStore {
     const user = await this.#request('/user');
     if (typeof user?.login !== 'string' || !user.login.trim()) throw new Error('无法确认 GitHub 账号。');
     // 仓库写权限只是前置条件，令牌的 Contents 授权和分支规则仍由 GitHub 在提交时检查。
-    return { login: user.login, writable: repo.writable };
+    return { login: user.login, writable: repo.writable && !this.#legacy };
   }
 
   async #directory(repo) {
     const dir = await this.#request(`/contents/data?ref=${encodeURIComponent(repo.branch)}`);
     const entries = Array.isArray(dir) ? dir : dir?.entries;
-    if (!Array.isArray(entries)) throw new Error('无法读取批次目录。');
+    if (!Array.isArray(entries)) throw new Error('无法读取体系目录。');
     const batches = new Set([1]);
+    const systems = new Set();
     for (const entry of entries) {
       if (entry?.type !== 'file') continue;
+      const named = /^system-(.+)\.json$/.exec(entry.name);
+      if (named) {
+        try {
+          keyElements(named[1]);
+          systems.add(named[1]);
+        } catch { /* 目录中不符合体系格式的文件不作为入口。 */ }
+      }
       const match = /^compositions-([1-9]\d*)\.json$/.exec(entry.name);
       if (match && Number.isSafeInteger(Number(match[1])) && Number(match[1]) > 1) {
         batches.add(Number(match[1]));
       }
     }
     this.#batches = [...batches].sort((a, b) => a - b);
+    this.#namedSystems = [...systems].sort();
     return entries;
+  }
+
+  async listSystems() {
+    if (!this.#state) throw new Error('请先加载私有仓库。');
+    await this.#directory(await this.#repository());
+    return this.systems;
+  }
+
+  async createSystem(elements, metalSites) {
+    if (this.#busy) throw new Error('正在读写数据，请稍后重试。');
+    const state = this.#state;
+    if (!state) throw new Error('请先加载私有仓库。');
+    const system = makeSystem(structuredClone(elements), metalSites);
+    const key = systemKey(system);
+    keyElements(key);
+    const data = { version: 1, system, compositions: [] };
+    validateData(withSystem(state.config.value, data), data);
+    this.#busy = true;
+    try {
+      const repo = await this.#repository(state.repo);
+      if (!repo.writable) throw new Error('仓库只读或未确认写权限，无法创建体系。');
+      const entries = await this.#directory(repo);
+      if (!entries.some(entry => entry?.name === 'config.json' && entry.sha === state.config.sha)) {
+        throw new Error('配置已变更，请重新加载后核对。');
+      }
+      if (this.systems.some(item => sameElements(keyElements(item.key), system.elements))) {
+        throw new Error('该组成元素的体系已存在，请直接打开。');
+      }
+      // 无 sha 的创建操作不能覆盖他人刚刚创建的同名体系。
+      const result = await this.#request(`/contents/data/system-${key}.json`, {
+        message: `create system ${key}`, branch: repo.branch, content: encode(data),
+      });
+      if (!isSha(result?.content?.sha)) throw new Error('无法确认新体系，请刷新后核对。');
+      this.#namedSystems = [...new Set([...this.#namedSystems, key])].sort();
+      return key;
+    } catch (error) {
+      if ([409, 422].includes(error.status)) throw new Error('体系可能已存在或提交受限，请刷新后核对。');
+      throw error;
+    } finally {
+      this.#busy = false;
+    }
   }
 
   async listBatches() {
@@ -286,16 +376,37 @@ export class GitHubStore {
     }
   }
 
+  // 共享配置保留原始版本供比对。每个体系只替换自己的元素和金属位点数。
+  #checkedConfig(shared, data) {
+    const config = withSystem(shared, data);
+    validateData(config, data);
+    const key = systemKey(config);
+    if (this.#targetKey && key !== this.#targetKey) throw new Error('组成元素与所选体系不一致。');
+    if (this.#path === batchPath(this.#batch)) {
+      if (!same(config.elements, shared.elements) || config.metalSites !== shared.metalSites) {
+        throw new Error('默认体系与共享配置的组成元素或金属位点数不一致。');
+      }
+    } else if (!data.system || this.#path !== `data/system-${key}.json` ||
+               sameElements(config.elements, shared.elements)) {
+      throw new Error('体系文件名与组成元素不符，或该体系与默认体系重复。');
+    }
+    return config;
+  }
+
+  #accept(repo, config, data) {
+    const effective = this.#checkedConfig(config.value, data.value);
+    if (!this.#token) throw new Error('已断开连接，请重新登录。');
+    this.#state = { repo, config, data };
+    return structuredClone({ config: effective, data: data.value });
+  }
+
   async load() {
     if (this.#busy) throw new Error('正在读写数据，请稍后重试。');
     this.#busy = true;
     try {
       const repo = await this.#repository();
       const [config, data] = await Promise.all([this.#read(CONFIG, repo.branch), this.#read(this.#path, repo.branch)]);
-      validateData(config.value, data.value);
-      if (!this.#token) throw new Error('已断开连接，请重新登录。');
-      this.#state = { repo, config, data };
-      return structuredClone({ config: config.value, data: data.value });
+      return this.#accept(repo, config, data);
     } finally {
       this.#busy = false;
     }
@@ -319,12 +430,54 @@ export class GitHubStore {
       const [config, data] = await Promise.all([refresh(CONFIG, state.config), refresh(this.#path, state.data)]);
       // 手动刷新或保存优先。迟到的轮询响应不能把已推进的基线退回旧版。
       if (this.#state !== state || this.#busy || (config === state.config && data === state.data)) return null;
-      validateData(config.value, data.value);
-      this.#state = { repo, config, data };
-      return structuredClone({ config: config.value, data: data.value });
+      return this.#accept(repo, config, data);
     } finally {
       this.#polling = false;
     }
+  }
+
+  async setArchived(archived, expectedData) {
+    if (this.#busy) throw new Error('正在读写数据，请稍后重试。');
+    const state = this.#state;
+    if (!state) throw new Error('请先加载私有仓库。');
+    if (this.#legacy) throw new Error('旧清单只读，不能变更封存状态。');
+    if (typeof archived !== 'boolean' || archived === this.archived ||
+        (expectedData !== undefined && !same(expectedData, state.data.value))) {
+      throw new Error('数据或封存状态已变更，请刷新后核对。');
+    }
+    const data = structuredClone(state.data.value);
+    const shared = state.config.value;
+    data.system ??= makeSystem(shared.elements, shared.metalSites);
+    data.system.archived = archived;
+    data.system.revision++;
+    this.#checkedConfig(shared, data);
+    this.#busy = true;
+    try {
+      const repo = await this.#repository(state.repo);
+      if (!repo.writable) throw new Error('仓库只读或未确认写权限，无法变更封存状态。');
+      const config = await this.#read(CONFIG, repo.branch);
+      if (config.sha !== state.config.sha) throw new Error('配置已变更，请重新加载后核对。');
+      // 封存标志与组分共用一个 SHA。用户确认后若同伴刚好保存了数据，不重试、不合并。
+      const result = await this.#request(`/contents/${this.#path}`, {
+        message: `${archived ? 'archive' : 'unarchive'} system ${this.systemKey}`,
+        content: encode(data), sha: state.data.sha, branch: repo.branch,
+      });
+      const sha = result?.content?.sha;
+      if (!isSha(sha)) throw new Error('无法确认封存状态，请刷新后核对。');
+      return this.#accept(repo, config, { value: data, sha });
+    } catch (error) {
+      if ([409, 422].includes(error.status)) throw new Error('数据已变更或提交受限，封存状态未切换。请刷新后核对。');
+      throw error;
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  #checkEdit(base, next, remote) {
+    if (this.#legacy) throw new Error('旧清单只读，不能保存。');
+    if (remote.system?.archived) throw new Error('该体系已封存，请先解封数据。');
+    if (!same(base.system, remote.system)) throw new Error('体系或封存状态已变更，请刷新后重新编辑。');
+    if (!same(base.system, next.system)) throw new Error('保存记录不能修改体系或封存信息。');
   }
 
   async save(base, next, message) {
@@ -333,8 +486,10 @@ export class GitHubStore {
     if (!state) throw new Error('请先加载私有仓库。');
     if (typeof message !== 'string' || !message.trim()) throw new Error('请填写提交说明。');
     [base, next] = structuredClone([base, next]);
-    validateData(state.config.value, base);
-    validateData(state.config.value, next);
+    this.#checkEdit(base, next, state.data.value);
+    const effective = withSystem(state.config.value, state.data.value);
+    validateData(effective, base);
+    validateData(effective, next);
     this.#busy = true;
     try {
       let remote = state.data;
@@ -345,11 +500,13 @@ export class GitHubStore {
         if (config.sha !== state.config.sha) throw new Error('配置已变更，请重新加载后核对。');
         if (attempt) {
           remote = await this.#read(this.#path, repo.branch);
-          validateData(config.value, remote.value);
+          this.#checkedConfig(config.value, remote.value);
+          // 即使对方已解封，旧草稿也不能跨越封存版本继续提交。
+          this.#checkEdit(base, next, remote.value);
         }
         // 编辑开始时的 base 可能早于最近的轮询版本，即使首次提交也必须三方合并。
         const data = mergeData(base, next, remote.value);
-        validateData(config.value, data);
+        validateData(effective, data);
         let sha = remote.sha;
         if (!same(data, remote.value)) {
           try {

@@ -1,4 +1,4 @@
-import {toCSV,validateData,workflowView} from './model.js?v=5'
+import {toCSV,validateData,workflowView} from './model.js?v=6'
 
 export function batchLabel(n){
  if(!Number.isSafeInteger(n)||n<1)throw Error('批次编号应为正整数。')
