@@ -1,7 +1,7 @@
-import {parseCp2kFile} from './cp2k.js?v=4'
-import {dosId} from './dos.js?v=4'
-import {icon} from './icons.js?v=4'
-import {durationHours,formatDuration} from './model.js?v=4'
+import {parseCp2kFile} from './cp2k.js?v=5'
+import {dosId} from './dos.js?v=5'
+import {icon} from './icons.js?v=5'
+import {durationHours,formatDuration} from './model.js?v=5'
 
 // Filename hints only. Do not infer calculation status or fold restarts together.
 export function suggest(name,config,data){

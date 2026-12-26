@@ -1,9 +1,14 @@
-import { validateData, inheritsCellClaim } from './model.js?v=4';
+import { validateData, inheritsCellClaim } from './model.js?v=5';
 
 const CONFIG = 'data/config.json';
-const DATA = 'data/compositions.json';
 const isSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value);
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// 第一批沿用旧文件。批号只允许正整数，文件名不接受用户提供的路径。
+function batchPath(batch) {
+  if (!Number.isSafeInteger(batch) || batch < 1) throw new Error('批次编号必须为正整数。');
+  return batch === 1 ? 'data/compositions.json' : `data/compositions-${batch}.json`;
+}
 
 function encode(data) {
   const bytes = new TextEncoder().encode(JSON.stringify(data, null, 2) + '\n');
@@ -123,12 +128,16 @@ class ApiError extends Error {
 export class GitHubStore {
   #repo;
   #token;
+  #batch;
+  #batches = [1];
+  #path;
+  #expectedRepo;
   #state;
   #busy = false;
   #polling = false;
   #abort = new AbortController();
 
-  constructor(repo, token) {
+  constructor(repo, token, batch = 1) {
     const pattern = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}\/[a-z\d._-]{1,100}$/i;
     if (typeof repo !== 'string' || !pattern.test(repo) || /\/(?:\.|\.\.)$|\.git$/i.test(repo)) {
       throw new Error('仓库名须为 owner/repo 格式。');
@@ -136,6 +145,20 @@ export class GitHubStore {
     if (typeof token !== 'string' || !/^[!-~]+$/.test(token)) throw new Error('请填写有效的访问令牌。');
     this.#repo = repo;
     this.#token = token;
+    this.#path = batchPath(batch);
+    this.#batch = batch;
+  }
+
+  get batch() { return this.#batch; }
+  get batches() { return [...this.#batches]; }
+
+  // 各批独立持有基线和取消信号，旧批次的轮询、保存或退出均不影响新实例。
+  async openBatch(number) {
+    if (!this.#token) throw new Error('已断开连接，请重新登录。');
+    batchPath(number);
+    const client = new GitHubStore(this.#repo, this.#token, number);
+    client.#expectedRepo = this.#state?.repo ?? this.#expectedRepo;
+    return client;
   }
 
   clear() {
@@ -168,7 +191,7 @@ export class GitHubStore {
     throw new Error('已断开连接，请重新登录。');
   }
 
-  async #repository(expected) {
+  async #repository(expected = this.#state?.repo ?? this.#expectedRepo) {
     const repo = await this.#request('');
     if (repo?.private !== true || repo.visibility !== 'private' ||
         repo.full_name?.toLowerCase() !== this.#repo.toLowerCase() || !repo.default_branch || !repo.id) {
@@ -186,6 +209,60 @@ export class GitHubStore {
     if (typeof user?.login !== 'string' || !user.login.trim()) throw new Error('无法确认 GitHub 账号。');
     // 仓库写权限只是前置条件，令牌的 Contents 授权和分支规则仍由 GitHub 在提交时检查。
     return { login: user.login, writable: repo.writable };
+  }
+
+  async #directory(repo) {
+    const dir = await this.#request(`/contents/data?ref=${encodeURIComponent(repo.branch)}`);
+    const entries = Array.isArray(dir) ? dir : dir?.entries;
+    if (!Array.isArray(entries)) throw new Error('无法读取批次目录。');
+    const batches = new Set([1]);
+    for (const entry of entries) {
+      if (entry?.type !== 'file') continue;
+      const match = /^compositions-([1-9]\d*)\.json$/.exec(entry.name);
+      if (match && Number.isSafeInteger(Number(match[1])) && Number(match[1]) > 1) {
+        batches.add(Number(match[1]));
+      }
+    }
+    this.#batches = [...batches].sort((a, b) => a - b);
+    return entries;
+  }
+
+  async listBatches() {
+    await this.#directory(await this.#repository());
+    return this.batches;
+  }
+
+  // 工坊预设可省略，只有用户打开工坊时才读。仓库本身无法访问时仍报告错误。
+  async workshopPresets() {
+    const repo = await this.#repository();
+    try {
+      return (await this.#read('data/workshop.json', repo.branch)).value;
+    } catch (error) {
+      if (error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async createBatch(number) {
+    const path = batchPath(number);
+    if (number === 1) throw new Error('第一批已保留，不能重复创建。');
+    if (this.#busy) throw new Error('正在读写数据，请稍后重试。');
+    this.#busy = true;
+    try {
+      const repo = await this.#repository();
+      if (!repo.writable) throw new Error('仓库只读或未确认写权限，无法创建批次。');
+      // 创建请求不带 sha。若两人同时建同一批，不能改用更新请求覆盖对方。
+      const result = await this.#request(`/contents/${path}`, {
+        message: `create batch ${number}`, branch: repo.branch,
+        content: encode({ version: 1, compositions: [] }),
+      });
+      if (!isSha(result?.content?.sha)) throw new Error('无法确认新批次，请刷新后核对。');
+    } catch (error) {
+      if ([409, 422].includes(error.status)) throw new Error('批次可能已存在或提交受限，请刷新批次列表后核对。');
+      throw error;
+    } finally {
+      this.#busy = false;
+    }
   }
 
   async #read(path, branch) {
@@ -214,7 +291,7 @@ export class GitHubStore {
     this.#busy = true;
     try {
       const repo = await this.#repository();
-      const [config, data] = await Promise.all([this.#read(CONFIG, repo.branch), this.#read(DATA, repo.branch)]);
+      const [config, data] = await Promise.all([this.#read(CONFIG, repo.branch), this.#read(this.#path, repo.branch)]);
       validateData(config.value, data.value);
       if (!this.#token) throw new Error('已断开连接，请重新登录。');
       this.#state = { repo, config, data };
@@ -231,16 +308,15 @@ export class GitHubStore {
     this.#polling = true;
     try {
       const repo = await this.#repository(state.repo);
-      const dir = await this.#request(`/contents/data?ref=${encodeURIComponent(repo.branch)}`);
+      const entries = await this.#directory(repo);
       if (this.#state !== state || this.#busy) return null;
-      const entries = Array.isArray(dir) ? dir : dir?.entries;
       const refresh = async (path, previous) => {
-        const file = Array.isArray(entries) && entries.find(entry => 'data/' + entry.name === path);
+        const file = entries.find(entry => 'data/' + entry.name === path);
         if (file?.type !== 'file' || !isSha(file.sha)) throw new Error(`无法确认 ${path} 的版本。`);
         // 用同一次目录查询中的 SHA 读取两个文件，避免混用不同提交的内容。
         return file.sha === previous.sha ? previous : this.#decode(path, file.sha);
       };
-      const [config, data] = await Promise.all([refresh(CONFIG, state.config), refresh(DATA, state.data)]);
+      const [config, data] = await Promise.all([refresh(CONFIG, state.config), refresh(this.#path, state.data)]);
       // 手动刷新或保存优先。迟到的轮询响应不能把已推进的基线退回旧版。
       if (this.#state !== state || this.#busy || (config === state.config && data === state.data)) return null;
       validateData(config.value, data.value);
@@ -268,7 +344,7 @@ export class GitHubStore {
         const config = await this.#read(CONFIG, repo.branch);
         if (config.sha !== state.config.sha) throw new Error('配置已变更，请重新加载后核对。');
         if (attempt) {
-          remote = await this.#read(DATA, repo.branch);
+          remote = await this.#read(this.#path, repo.branch);
           validateData(config.value, remote.value);
         }
         // 编辑开始时的 base 可能早于最近的轮询版本，即使首次提交也必须三方合并。
@@ -277,7 +353,7 @@ export class GitHubStore {
         let sha = remote.sha;
         if (!same(data, remote.value)) {
           try {
-            const result = await this.#request(`/contents/${DATA}`, {
+            const result = await this.#request(`/contents/${this.#path}`, {
               message, content: encode(data), sha, branch: repo.branch,
             });
             sha = result?.content?.sha;
@@ -300,7 +376,7 @@ export class GitHubStore {
     const state = this.#state;
     if (!state || !state.data.value.compositions.some(row => row.id === id)) return [];
     const repo = await this.#repository(state.repo);
-    const query = new URLSearchParams({ path: DATA, sha: repo.branch, per_page: '100' });
+    const query = new URLSearchParams({ path: this.#path, sha: repo.branch, per_page: '100' });
     const commits = await this.#request(`/commits?${query}`);
     if (!Array.isArray(commits)) throw new Error('无法读取提交记录。');
     return commits.filter(c => isSha(c?.sha) && typeof c.commit?.message === 'string' &&

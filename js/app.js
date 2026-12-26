@@ -1,17 +1,23 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=4'
-import {demo} from './demo.js?v=4'
-import {icon} from './icons.js?v=4'
-import {GitHubStore} from './github.js?v=4'
-import {editRow} from './editor.js?v=4'
-import {importCompositions} from './imports.js?v=4'
-import {importGaps} from './gaps.js?v=4'
-import {audit,addTask,locations} from './tasks.js?v=4'
-import {boardRepo,boardStore} from './board.js?v=4'
-import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=4'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData,activeClusters} from './model.js?v=5'
+import {batchLabel,summarize,summaryCSV} from './allbatches.js?v=5'
+import {registerInputs} from './register.js?v=5'
+import {demo} from './demo.js?v=5'
+import {icon} from './icons.js?v=5'
+import {GitHubStore} from './github.js?v=5'
+import {editRow} from './editor.js?v=5'
+import {importCompositions} from './imports.js?v=5'
+import {importGaps} from './gaps.js?v=5'
+import {audit,addTask,locations} from './tasks.js?v=5'
+import {boardRepo,boardStore} from './board.js?v=5'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=5'
 
 let snapshot,state,axis,store,mode,filtered=[],f,timer,saving=false
-const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
+const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',summary:'GitHub 私有库',local:'本机私有数据'}
+let frame=$('#converter')
+let batches=[1],switching=false,port,presets,storeCanWrite=false
+const shared=()=>mode==='github'||mode==='summary'
+const currentBatch=()=>mode==='summary'?0:store?.batch||1
 let actor='',nickname='',writable=false,checkedAt=0,checking=null,pending=null,publicRepo=''
 const dialog=$('#dialog')
 const localKey=document.querySelector('meta[name=local-session]')?.content
@@ -66,16 +72,34 @@ function useSnapshot(value){
  snapshot=value
  state=workflowView(value)
 }
-function setSource(next,client,payload,identity){
- validateData(payload.config,payload.data,{publicView:next==='board'})
+function setSource(next,client,payload,identity,keepBatches=false){
+ if(next!=='summary')validateData(payload.config,payload.data,{publicView:next==='board'})
+ if(!keepBatches){
+   batches=[1]
+   presets=null
+   if(shared()||mode==='local'){
+     port?.close();port=null
+     // Disconnecting must discard the private paths and converted inputs immediately.
+     const clean=frame.cloneNode(false)
+     clean.removeAttribute('src')
+     clean.addEventListener('load',connectWorkshop)
+     frame.replaceWith(clean);frame=clean
+   }
+ }
  if(client!==store)store?.clear()
- mode=next;store=client;useSnapshot(payload)
+ mode=next;store=client
+ if(next==='summary'){snapshot=null;state=payload}
+ else useSnapshot(payload)
  writable=mode==='local'||!!identity?.writable
+ if(mode!=='summary')storeCanWrite=writable
  actor=mode==='local'?nickname:identity?.login||''
  checking=pending=null;checkedAt=Date.now()
  axis=state.config.elements.includes('Co')?'Co':state.config.elements[0]
  reset();$('#filters').hidden=true
  render()
+ if(!keepBatches&&next==='github')client.listBatches().then(list=>{
+   if(client===store&&!switching){batches=list;renderBatches()}
+ }).catch(()=>{if(client===store)notify('已打开第一批，批次列表读取失败，请点击刷新。')})
 }
 function applySnapshot(value){
  const configChanged=JSON.stringify(snapshot.config)!==JSON.stringify(value.config)
@@ -91,12 +115,16 @@ function syncLabel(error=false){
  el.textContent=error?'刷新失败 · 保留上次数据':(mode==='local'?'本机读取':mode==='board'?'公开摘要':'同步')+' '+new Date(checkedAt).toLocaleTimeString('zh-CN',{hour12:false})
 }
 async function refresh(manual=false){
- if(!store||checking||saving||dialog.open)return
+ if(!store||checking||saving||dialog.open||switching)return
+ if(mode==='summary')return switchBatch(0)
  const client=store,base=state
  checking=client
  try{
    const value=await (client.poll?client.poll():client.load())
-   if(client!==store||base!==state)return
+   if(client!==store||base!==state||switching)return
+   if(mode==='github'&&client.batches.join()!==batches.join()){
+     batches=client.batches;renderBatches()
+   }
    checkedAt=Date.now()
    if(value){
      if(dialog.open||saving)pending=value
@@ -148,13 +176,144 @@ function render(){
  $('#foot').textContent=mode==='demo'?'示例数据仅供体验，不包含科研记录。':sourceNames[mode]+' · 计算状态由你手动确认'
  $('#clusters').hidden=mode==='board'
  $('#analysis').classList.toggle('solo',mode==='board')
+ renderBatches()
+ showWorkshop()
  renderStats(c,rows)
  draw()
 }
+function renderBatches(){
+ const summary=mode==='summary'
+ const numbers=shared()?[0,...batches]:[1]
+ const choices=numbers.map(n=>'<option value="'+n+'"'+(currentBatch()===n?' selected':'')+'>'+(n?batchLabel(n):'全部批次')+'</option>').join('')
+ const create=shared()&&storeCanWrite?'<option value="new">＋ 新建批次</option>':''
+ const html='<label class="batch-switch">计算批次<select data-batch-select '+(!shared()||switching?'disabled':'')+'>'+choices+create+'</select></label>'
+ $('.hero-title .batch-switch')?.remove()
+ $('.hero-title').insertAdjacentHTML('beforeend',html)
+ $('#workshopBatch').innerHTML=html
+ $('#workshopNote').textContent=summary?'请选择具体批次后登记':writable?'文件仅在本机转换，确认后登记到'+batchLabel(currentBatch()):'可直接转换文件，连接可写的私有库后可登记'
+ if(summary){
+   $('.hero-title .tag').textContent='跨批汇总 · 点击记录进入对应批次'
+   for(const id of ['gaps','add','import'])$('#'+id)?.remove()
+ }
+}
+async function switchBatch(n){
+ if(switching||!shared())return false
+ const original=store
+ switching=true
+ $('#top').inert=true;$('#source').disabled=true
+ renderBatches()
+ $('#sync').textContent=n?'切换批次中…':'读取全部批次…'
+ $('#workshopNote').textContent=$('#sync').textContent
+ let next
+ try{
+   if(n===0){
+     const numbers=await original.listBatches(),snapshots=[]
+     for(const batch of numbers){
+       if(store!==original)return false
+       const view=await original.openBatch(batch)
+       try{snapshots.push({...await view.load(),batch})}finally{view.clear()}
+     }
+     if(store!==original)return false
+     const combined=summarize(snapshots)
+     batches=numbers
+     setSource('summary',original,combined,{login:actor,writable:false},true)
+   }else{
+     next=await original.openBatch(n)
+     const payload=await next.load(),identity=await next.identity()
+     if(store!==original)return false
+     setSource('github',next,payload,identity,true)
+   }
+   return true
+ }catch(e){
+   if(store===original)notify('无法打开'+(n?batchLabel(n):'全部批次')+'。'+e.message)
+   return false
+ }finally{
+   if(next&&next!==store)next.clear()
+   switching=false;$('#top').inert=false;$('#source').disabled=false
+   renderBatches();syncLabel()
+ }
+}
+function newBatch(){
+ const n=Math.max(...batches)+1,label=batchLabel(n)
+ const client=store
+ modal({title:'新建'+label,html:'<p>在共享私有库创建空白批次。之前的组分和进度保持原样，新批次可以重用组分编号。</p>',confirm:'创建并切换',onConfirm:async()=>{
+   await client.createBatch(n)
+   if(store!==client)return
+   batches.push(n);dialog.close()
+   if(await switchBatch(n))notify('已创建并打开'+label)
+ }})
+}
+document.addEventListener('change',async e=>{
+ if(!e.target.matches('[data-batch-select]')||switching||!shared())return
+ const value=e.target.value
+ e.target.value=String(currentBatch())
+ if(value==='new')newBatch()
+ else await switchBatch(Number(value))
+})
+async function visitRow(el){
+ const {id,stage,batch}=el.dataset
+ if(mode==='summary'){
+   if(!batch)return
+   if(dialog.open)dialog.close()
+   if(!await switchBatch(Number(batch)))return
+ }
+ openRow(id,stage)
+}
+// The preview runs without access to GitHub, the parent DOM or credentials.
+// Send only the available preset names and validated basis directory strings.
+function showWorkshop(){
+ if($('#workshop').hidden)return
+ if(!frame.hasAttribute('src'))frame.src='./workshop.html?v=5'
+ if(!port||!shared()||presets)return
+ const client=store,connection=port
+ const load=client.workshopPresets()
+ presets=load
+ load.then(value=>{
+   if(load!==presets||connection!==port)return
+   if(!value||value.version!==1)throw Error()
+   const stations=activeClusters(state.config).flatMap(({id,name})=>{
+     const dir=value.basisDirs?.[id]
+     return typeof dir==='string'&&/^\/(?:[\w.+-]+\/)+$/.test(dir)?[{id,name,dir}]:[]
+   })
+   if(!stations.length)throw Error()
+   connection.postMessage({type:'heps3:stations',stations})
+ }).catch(()=>{
+   if(load!==presets)return
+   presets=null
+   if(store!==client)showWorkshop()
+   else notify('未加载节点预设，可在工坊中手动设置基组路径。')
+ })
+}
+function connectWorkshop(event){
+ if(event.target!==frame)return
+ if(!frame.hasAttribute('src'))return
+ port?.close()
+ const link=new MessageChannel()
+ port=link.port1;presets=null
+ port.onmessage=({data:msg})=>{
+   if(msg?.type!=='heps3:register'||dialog.open||saving||$('#workshop').hidden)return
+   if(switching||mode==='summary')return notify('请先选定要登记的批次。')
+   if(!writable){source();return}
+   const {config,data}=state,batch=currentBatch()
+   try{
+     registerInputs({items:msg.items,config,rows:data.compositions,modal,report,actor,local:mode==='local',
+       batchLabel:batchLabel(batch),save:async(rows,name)=>{
+         await commit({...data,compositions:rows},'register inputs in batch '+batch,name)
+         reset();draw()
+         notify('已登记到'+batchLabel(batch)+'，可返回总览查看。尚未提交计算。')
+       }})
+   }catch(e){notify(e.message)}
+ }
+ // sandboxed without allow-same-origin, so the frame's origin is opaque.
+ frame.contentWindow.postMessage({type:'heps3:link'},'*',[link.port2])
+ showWorkshop()
+}
+frame.addEventListener('load',connectWorkshop)
+
 function source(intent='',files=[]){
  const useLocal=localKey&&mode!=='local'
  modal({title:'数据源',html:`<div class="row-between"><span class="flex">${icon(mode==='demo'?'db':'lock')}${sourceNames[mode]}</span>
- ${mode==='github'?'<button class="link" id="exit">退出并清除令牌</button>':mode==='local'?'<button class="link" id="exit">切换至演示</button>':''}</div>
+ ${shared()?'<button class="link" id="exit">退出并清除令牌</button>':mode==='local'?'<button class="link" id="exit">切换至演示</button>':''}</div>
  <p class="form-note">${intent?'添加或导入任务需要连接可写的共享仓库，或在本机启动器中打开私有数据。':mode==='local'?'当前更改只写入本机独立数据目录，未自动上传。':'请两位成员连接同一私有仓库，各自使用自己的账号。'}</p>
  ${useLocal?'<button class="btn pad-top" id="local">打开本机私有数据</button>':''}
  <hr class="line"><h3>连接 GitHub 私有数据仓库</h3>
@@ -287,7 +446,7 @@ const fileDrag=e=>e.dataTransfer?.types.includes('Files')
 document.addEventListener('dragover',e=>{
  if(!fileDrag(e))return
  e.preventDefault()
- if(!dialog.open&&!saving)document.body.classList.add('file-hover')
+ if(!dialog.open&&!saving&&$('#workshop').hidden&&mode!=='summary')document.body.classList.add('file-hover')
 })
 document.addEventListener('dragleave',e=>{
  if(!e.relatedTarget)document.body.classList.remove('file-hover')
@@ -296,7 +455,8 @@ document.addEventListener('drop',e=>{
  document.body.classList.remove('file-hover')
  if(!fileDrag(e)||e.defaultPrevented)return
  e.preventDefault()
- if(dialog.open||saving)return
+ if(dialog.open||saving||switching||!$('#workshop').hidden)return
+ if(mode==='summary')return notify('请先选择具体批次。')
  const files=Array.from(e.dataTransfer.files)
  if(!files.length)return
  if(files.every(f=>/\.dos$/i.test(f.name)))openGaps(files)
@@ -307,8 +467,8 @@ function exportRows(){
  modal({title:'导出 CSV',html:`<p>导出当前筛选的 ${filtered.length} 个组分，包含各阶段的状态、计算时间（小时）和结果。</p>
  ${mode==='board'?'':'<label class="toggle pad-top"><input id="paths" type="checkbox"><span></span>包含计算目录</label>'}
  <p class="hint">文件包含科研记录，仅保存在自己的设备上。</p>`,confirm:'下载 CSV',onConfirm:()=>{
-  const csv=toCSV(filtered,state.config,$('#paths')?.checked)
-  const a=document.createElement('a');a.download='HEPS3-'+new Date().toISOString().slice(0,10)+'.csv'
+  const csv=(mode==='summary'?summaryCSV:toCSV)(filtered,state.config,$('#paths')?.checked)
+  const a=document.createElement('a');a.download='HEPS3-'+(currentBatch()?batchLabel(currentBatch()):'全部批次')+'-'+new Date().toISOString().slice(0,10)+'.csv'
   a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);dialog.close()
  }})
@@ -316,7 +476,7 @@ function exportRows(){
 function allNext(){
  const c=state.config,rows=state.data.compositions
  const groups=c.stages.map(s=>({s,rs:rows.filter(r=>nextStage(r,c)?.key===s.key)})).filter(x=>x.rs.length)
- modal({title:'下一步计算',html:groups.map(({s,rs})=>`<h3 class="pad-top">${h(s.label)} · ${rs.length}</h3>${rs.map(r=>`<button data-id="${r.id}" data-stage="${s.key}" class="next"><code>${r.id}</code>${icon('arrow')}</button>`).join('')}`).join(''),buttons:'<button class="btn" data-close>关闭</button>'})
+ modal({title:'下一步计算',html:groups.map(({s,rs})=>`<h3 class="pad-top">${h(s.label)} · ${rs.length}</h3>${rs.map(r=>`<button data-id="${r.id}" data-stage="${s.key}" data-batch="${r.batch||''}" class="next">${r.batch?batchLabel(r.batch):''}<code>${r.id}</code>${icon('arrow')}</button>`).join('')}`).join(''),buttons:'<button class="btn" data-close>关闭</button>'})
 }
 function theme(dark){
  document.documentElement.dataset.theme=dark?'dark':'light'
@@ -334,8 +494,8 @@ $('#analysis').onchange=e=>{if(e.target.id==='axis'){axis=e.target.value;draw()}
 $('#filterToggle').onclick=()=>{$('#filters').hidden=!$('#filters').hidden;draw()}
 document.addEventListener('click',async e=>{
  const el=e.target.closest('[data-id],button')
- if(!el||saving)return
- if(el.dataset.id){openRow(el.dataset.id,el.dataset.stage);return}
+ if(!el||saving||switching)return
+ if(el.dataset.id){await visitRow(el);return}
  if(el.dataset.sort){
     f.dir=el.dataset.sort===f.sort?-f.dir:1;f.sort=el.dataset.sort;draw();return
  }
@@ -353,13 +513,18 @@ document.addEventListener('click',async e=>{
  }
 })
 document.addEventListener('keydown',e=>{
- if(e.key==='Enter'&&e.target.matches('g[data-id]'))openRow(e.target.dataset.id)
+ if(e.key==='Enter'&&e.target.matches('g[data-id]'))visitRow(e.target)
 })
 function activeLink(){
+ const workshop=location.hash==='#workshop'
+ $('#top').hidden=workshop;$('#workshop').hidden=!workshop
+ if(workshop){window.scrollTo(0,0);if(state)showWorkshop()}
+ else if(location.hash==='#analysis')$('#analysis').scrollIntoView()
+ else window.scrollTo(0,0)
  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===(location.hash||'#top')))
 }
 window.addEventListener('hashchange',activeLink);activeLink()
-window.addEventListener('pagehide',()=>{if(mode==='github'){store.clear();dialog.close();setSource('demo',null,demo())}})
+window.addEventListener('pagehide',()=>{if(shared()){dialog.close();setSource('demo',null,demo())}})
 async function loadBoard(){
  const client=boardStore(publicRepo)
  try{

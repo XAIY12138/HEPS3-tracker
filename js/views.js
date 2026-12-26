@@ -1,6 +1,10 @@
 
-import {escapeHTML as h,overall,nextStage,gap,formatDuration,activeClusters,clusterName} from './model.js?v=4'
-import {icon} from './icons.js?v=4'
+import {escapeHTML as h,overall,nextStage,gap,formatDuration,activeClusters,clusterName} from './model.js?v=5'
+import {icon} from './icons.js?v=5'
+import {batchLabel} from './allbatches.js?v=5'
+const hasBatch=r=>Number.isSafeInteger(r.batch)&&r.batch>0
+const batchAttr=r=>hasBatch(r)?' data-batch="'+r.batch+'"':''
+const batchPrefix=r=>hasBatch(r)?batchLabel(r.batch)+' · ':''
 export const $=s=>document.querySelector(s)
 export const options=(choices,chosen)=>choices.map(([v,label])=>`<option value="${h(v)}" ${chosen===v?'selected':''}>${h(label)}</option>`).join('')
 const stats=[['done','已完成','#10947f'],['running','进行中','#4486e3'],['claimed','已认领','#8874ca'],['todo','待计算','#c3cfd9'],['failed','需处理','#e47762']]
@@ -34,7 +38,7 @@ export function renderStats(c,rows){
      <div class="track"><i style="width:${pct(count,n)}%;--tone:${['#159688','#4e86d5','#8572c7'][i%3]}"></i></div></div>`
  }).join('')}</section>
  <section><div class="stat-name"><h2>${icon('bolt')}下一步计算</h2><span class="count">${next.length} 项</span></div>
- <div class="next-list">${next.slice(0,3).map(({row,stage})=>`<button class="next" data-id="${row.id}" data-stage="${stage.key}"><code>${row.id}</code><span>${h(stage.label)}</span>${icon('arrow',16)}</button>`).join('')||'<div class="empty">暂无可开始的阶段</div>'}</div>
+ <div class="next-list">${next.slice(0,3).map(({row,stage})=>`<button class="next" data-id="${row.id}"${batchAttr(row)} data-stage="${stage.key}">${hasBatch(row)?'<span>'+batchLabel(row.batch)+'</span>':''}<code>${row.id}</code><span>${h(stage.label)}</span>${icon('arrow',16)}</button>`).join('')||'<div class="empty">暂无可开始的阶段</div>'}</div>
  ${next.length>3?'<button class="link pad-top" id="allNext">查看全部候选 '+icon('arrow',14)+'</button>':'<p class="hint">仅列出前序已完成、尚未认领的阶段</p>'}</section>`
 }
 export function filterOptions(c,f,rows=[],mode){
@@ -83,15 +87,15 @@ export function renderTable(c,rows,f,axis,mode,writable=false){
  const headings=[['id','组分编号'],['counts','化学式'],...c.stages.map(s=>['s:'+s.key,s.label]),['gap','带隙 (eV)']]
  if(mode!=='board')headings.push(['updated','最后更新'])
  $('#rows').innerHTML=`<table><thead><tr>${headings.map(([k,v])=>`<th aria-sort="${f.sort===k?(f.dir===1?'ascending':'descending'):'none'}"><button data-sort="${k}" ${f.sort===k?'data-current':''}>${h(v)}${icon(f.sort===k?(f.dir===1?'up':'down'):'sort',14)}</button></th>`).join('')}<th></th></tr></thead><tbody>
- ${rows.map(r=>`<tr class="data-row" data-id="${r.id}">
- <td><button class="row-id" data-id="${r.id}">${r.id}</button></td>
+ ${rows.map(r=>`<tr class="data-row" data-id="${r.id}"${batchAttr(r)}>
+ <td><button class="row-id" data-id="${r.id}"${batchAttr(r)}>${r.id}${hasBatch(r)?'<small class="byline">'+batchLabel(r.batch)+'</small>':''}</button></td>
  <td title="${fractions(r,c)}"><span class="formula">${chemistry(r,c)}</span><small>${axis} 摩尔分数 ${((r.counts[axis]||0)/c.metalSites).toFixed(3)}</small></td>
  ${c.stages.map(({key,label})=>{
     const s=r.stages[key],status=c.statuses.find(t=>t.key===s.status),node=clusterName(c,s.cluster)
     const quick=writable&&s.status==='claimed'
     const tip=quick?' · 右键标记为已完成':''
     const nodeLine=node?'<small class="node-name">'+h(node)+'</small>':''
-    return `<td data-id="${r.id}" data-stage="${key}"><button class="pill" data-id="${r.id}" data-stage="${key}" ${quick?'aria-haspopup="dialog" aria-keyshortcuts="Shift+F10"':''} title="${h(label)} · ${h(node||'未指定集群')} · ${h(formatDuration(s.durationSeconds))}${tip}" style="--tone:${status.color||'#64748b'}">${s.status==='done'?icon('check',13):'<i class="dot"></i>'}${h(status.label)}</button>${byline(s.owner)}${nodeLine}${elapsed(s.durationSeconds)}</td>`
+    return `<td data-id="${r.id}"${batchAttr(r)} data-stage="${key}"><button class="pill" data-id="${r.id}"${batchAttr(r)} data-stage="${key}" ${quick?'aria-haspopup="dialog" aria-keyshortcuts="Shift+F10"':''} title="${batchPrefix(r)}${h(label)} · ${h(node||'未指定集群')} · ${h(formatDuration(s.durationSeconds))}${tip}" style="--tone:${status.color||'#64748b'}">${s.status==='done'?icon('check',13):'<i class="dot"></i>'}${h(status.label)}</button>${byline(s.owner)}${nodeLine}${elapsed(s.durationSeconds)}</td>`
  }).join('')}
  <td>${gap(r,c)!=null?'<span class="gapval">'+gap(r,c)+'</span>':'<span class="dash">—</span>'}</td>
  ${mode==='board'?'':`<td class="muted" title="${h(r.updatedAt)}">${dateText(r.updatedAt)}${byline(r.updatedBy)}</td>`}
@@ -100,7 +104,7 @@ export function renderTable(c,rows,f,axis,mode,writable=false){
  $('#count').textContent=rows.length
 }
 export function renderAnalysis(c,rows,axis){
- const points=rows.filter(r=>gap(r,c)!=null).map(r=>({id:r.id,x:(r.counts[axis]||0)/c.metalSites,y:gap(r,c)}))
+ const points=rows.filter(r=>gap(r,c)!=null).map(r=>({id:r.id,batch:r.batch,x:(r.counts[axis]||0)/c.metalSites,y:gap(r,c)}))
  const xs=points.map(p=>p.x),ys=points.map(p=>p.y)
  const bounds=(v,horizontal)=>{
    const min=Math.min(...v),max=Math.max(...v)
@@ -112,10 +116,13 @@ export function renderAnalysis(c,rows,axis){
  let plot=''
  if(points.length){
    const ticks=[0,.25,.5,.75,1]
+   const batches=[...new Set(points.filter(hasBatch).map(p=>p.batch))].sort((a,b)=>a-b)
+   const color=n=>'hsl('+((167+(n-1)*137.5)%360)+' 60% 44%)'
    plot=`<svg class="plot" viewBox="0 0 546 214" aria-label="带隙与${axis}摩尔分数散点图">
    <text x="12" y="13">eV</text>${ticks.map(i=>`<path class="guide" d="M56 ${164-132*i}h448"/><text x="46" y="${168-132*i}" text-anchor="end">${(u+(v-u)*i).toFixed(2)}</text><text x="${56+448*i}" y="184" text-anchor="middle">${(a+(b-a)*i).toFixed(3)}</text>`).join('')}
    <text x="280" y="209" text-anchor="middle">${axis} 摩尔分数</text>
-   ${points.map(p=>`<g data-id="${p.id}" tabindex="0" role="button" aria-label="${p.id} · ${p.y} eV"><title>${p.id} · ${axis} ${p.x.toFixed(3)} · ${p.y} eV</title><circle cx="${x(p.x)}" cy="${y(p.y)}" r="5.8"/>${points.length<7?`<text class="label" text-anchor="middle" x="${x(p.x)}" y="${y(p.y)-12}">${p.y} eV</text>`:''}</g>`).join('')}</svg>`
+   ${points.map(p=>`<g data-id="${p.id}"${batchAttr(p)} tabindex="0" role="button" aria-label="${batchPrefix(p)}${p.id} · ${p.y} eV"><title>${batchPrefix(p)}${p.id} · ${axis} ${p.x.toFixed(3)} · ${p.y} eV</title><circle cx="${x(p.x)}" cy="${y(p.y)}" r="5.8"${hasBatch(p)?' style="fill:'+color(p.batch)+'"':''}/>${points.length<7?`<text class="label" text-anchor="middle" x="${x(p.x)}" y="${y(p.y)-12}">${p.y} eV</text>`:''}</g>`).join('')}</svg>`
+   if(batches.length)plot+='<div class="flex" style="flex-wrap:wrap;justify-content:center">'+batches.map(n=>`<small><i class="dot" style="--tone:${color(n)}"></i> ${batchLabel(n)}</small>`).join('')+'</div>'
  }
  $('#chart').innerHTML=`<div class="row-between"><h2>HSE 带隙分布</h2><select id="axis" aria-label="横轴元素">${options(c.elements.map(e=>[e,e+' 摩尔分数']),axis)}</select></div>${plot||'<div class="empty">当前筛选结果暂无带隙数据</div>'}`
  const stages=rows.flatMap(r=>Object.values(r.stages))
