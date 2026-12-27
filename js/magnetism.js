@@ -1,4 +1,4 @@
-import {parseCp2kText} from './cp2k.js?v=6'
+import {parseCp2kText} from './cp2k.js?v=8'
 
 // CP2K 以 6 位小数打印 Mulliken，以 3 位小数打印 Hirshfeld。
 // 自旋布居保留符号，同一元素的不同 KIND 汇总到一起。
@@ -20,6 +20,11 @@ const symbol=s=>typeof s==='string'&&/^[A-Z][a-z]?$/.test(s)
 const near=(a,b,tolerance=1e-10)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=tolerance
 const clean=n=>Number(n.toFixed(12))
 const sum=atoms=>atoms.reduce((value,a)=>value+a.moment,0)
+// 逐原子取绝对值后相加，包含非金属。旧记录可直接复算，无需改写。
+export function absoluteMoment(table){
+  if(!table)return null
+  return clean(table.atoms.reduce((value,a)=>value+Math.abs(a.moment),0))
+}
 const agrees=(method,atoms,total)=>near(sum(atoms),total,method==='Mulliken'?(atoms.length+1)*0.5e-6+1e-10:1e-10)
 
 function aggregate(atoms){

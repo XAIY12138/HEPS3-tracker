@@ -4,13 +4,101 @@ const HARTREE=27.211386245981
 const number=/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?$/
 const numeric=value=>number.test(value)?Number(value.replace(/[dD]/,'e')):NaN
 
+// A HOCO reference is not necessarily a Fermi reference. Only infer one shift
+// if the reported levels agree for every spin channel.
+function levelEv(line){
+ const hit=line.match(/^#\s*E\s*\(\s*(Fermi|HOCO)\s*\)\s*=\s*(.*)$/i)
+ if(!hit)return
+ for(const part of hit[2].split('=').reverse()){
+   const fields=part.trim().split(/\s+/)
+   const unit=fields.pop().toLowerCase().replaceAll('.','')
+   if(!['ev','au','ha','hartree'].includes(unit))continue
+   const levels=fields.map(s=>numeric(s)*(unit==='ev'?1:HARTREE))
+   if(levels.length>=1&&levels.length<=2&&levels.every(Number.isFinite))return [hit[1].toUpperCase(),levels]
+ }
+}
+function fermiShift(zero,{FERMI:f,HOCO:h}){
+ if(zero==='FERMI')return 0
+ if(!f||zero==='HOCO'&&f.length!==h?.length)return null
+ const values=f.map((v,i)=>zero==='HOCO'?v-h[i]:v)
+ if(!values.every(v=>Number.isFinite(v)&&Math.abs(v-values[0])<1e-7))return null
+ return Number(values[0].toPrecision(12))
+}
+
+// Persist measured samples only. One neighbour outside each edge allows
+// clipping of the line at the window boundaries without extrapolation.
+const left=-2,right=5
+export function makeDosPlot(curve,{fermiEv=curve.fermiEv??null,upper=null}={}){
+ const {energy,total,zero,spin}=curve
+ const shift=fermiEv??0
+ let i=energy.findIndex(e=>e-shift>=left)
+ let j=energy.findLastIndex(e=>e-shift<=right)
+ if(i<0||j<0)throw Error('−2 至 5 eV 范围没有数据，请核对能量零点。')
+ if(i>0&&energy[i]-shift>left)i--
+ if(j+1<energy.length&&energy[j]-shift<right)j++
+ const points=[]
+ for(;i<=j;i++)points.push([energy[i],total[i]])
+ const plot={version:1,zero,fermiEv,spin,upper,points:JSON.stringify(points)}
+ validateDosPlot(plot)
+ return plot
+}
+
+function niceUpper(peak){
+ if(peak>=450&&peak<=675)return 750
+ if(!peak)return 1
+ const target=peak*1.1,order=10**Math.floor(Math.log10(target))
+ const factor=[1,1.2,1.5,2,2.5,3,4,5,6,7.5,10].find(v=>v*order>=target)
+ return Number((order*factor).toPrecision(12))
+}
+
+export function plotSeries(plot){
+ const invalid=()=>{throw Error('总 DOS 图数据无效，请重新导入曲线。')}
+ if(!plot||typeof plot!=='object'||Array.isArray(plot)||Object.keys(plot).length!==6)invalid()
+ const {version,zero,fermiEv,spin,upper,points}=plot
+ if(version!==1||!['HOCO','FERMI','ABSOLUTE'].includes(zero)||
+    typeof spin!=='boolean'||fermiEv!==null&&!Number.isFinite(fermiEv)||zero==='FERMI'&&fermiEv!==0||
+    upper!==null&&!(Number.isFinite(upper)&&upper>0)||typeof points!=='string'||points.length>33554432)invalid()
+ let series
+ try{series=JSON.parse(points)}catch{invalid()}
+ if(!Array.isArray(series)||series.length<2||series.length>400000)invalid()
+ const last=series.length-1
+ let previous=-Infinity
+ for(let i=0;i<=last;i++){
+   const p=series[i]
+   if(!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite)||p[1]<0)invalid()
+   const e=p[0]-(fermiEv??0)
+   if(!Number.isFinite(e)||e<=previous||i>0&&e<left||i<last&&e>right)invalid()
+   p[0]=previous=e
+ }
+ function clip(i,j,x){
+   const [a,b]=series[i],[c,d]=series[j]
+   series[i]=[x,b+(d-b)*((x-a)/(c-a))]
+ }
+ if(series[0][0]<left)clip(0,1,left)
+ if(series[last][0]>right)clip(last,last-1,right)
+ if(!(series[0][0]<series[last][0]))invalid()
+ let peak=0
+ for(const p of series)peak=Math.max(peak,p[1])
+ if(upper!==null&&upper<peak)throw Error('纵轴上限不可低于峰值 '+Number(peak.toPrecision(7))+'，留空可自动设置。')
+ const top=upper??niceUpper(peak)
+ if(!Number.isFinite(top)||top<=0)invalid()
+ return {series,top,peak}
+}
+
+export function validateDosPlot(value){
+ plotSeries(value)
+ return true
+}
+
 export function parseDos(text){
  let zero='',layout,unit,scale,step,spin=false
- const energy=[],total=[]
+ const energy=[],total=[],levels={}
  for(const line of text.replace(/^\uFEFF/,'').split(/\r\n?|\n/)){
    const value=line.trim()
    if(!value)continue
    if(value.startsWith('#')){
+     const level=levelEv(value)
+     if(level&&!energy.length)levels[level[0]]=level[1]
      const reference=value.match(/energy\s+zero\s*[:=]\s*(\w+)/i)
      const columns=value.match(/^#\s*Energy\s*\[([^\]]+)\]\s+(.*)$/i)
      if(energy.length&&(reference||columns||/DOS at iteration/i.test(value)))throw Error('文件中包含多段 DOS，请分开读取。')
@@ -47,7 +135,7 @@ export function parseDos(text){
  }
  if(energy.length<5||!total.some(v=>v>0))throw Error('没有足够的有效 DOS 数据。')
  if(!['HOCO','FERMI','ABSOLUTE'].includes(zero))throw Error('缺少 ENERGY_ZERO 参考，请使用带 HOCO、FERMI 或 ABSOLUTE 标记的曲线。')
- const curve={energy,total,zero,spin,step}
+ const curve={energy,total,zero,spin,step,fermiEv:fermiShift(zero,levels)}
  return {...curve,estimate:estimateGap(curve)}
 }
 
@@ -103,14 +191,19 @@ export function dosId(name){
 export function applyGaps(data,changes){
  if(!changes.length)throw Error('请勾选需要保存的文件。')
  const next=structuredClone(data),rows=new Map(next.compositions.map(row=>[row.id,row])),seen=new Set()
- for(const {id,stage,gapEv} of changes){
+ for(const {id,stage,gapEv,dos} of changes){
    const row=rows.get(id)
    if(!row||!Object.hasOwn(row.stages,stage))throw Error('请选择组分和计算阶段。')
-   if(!Number.isFinite(gapEv)||gapEv<0)throw Error('请核对带隙，单位为 eV。')
+   if(gapEv===undefined&&dos===undefined)throw Error('请选择要保存的带隙或总 DOS 图。')
+   if(gapEv!==undefined&&(!Number.isFinite(gapEv)||gapEv<0))throw Error('请核对带隙，单位为 eV。')
    const key=id+'/'+stage
    if(seen.has(key))throw Error('同一组分的同一阶段只能勾选一个文件。')
    seen.add(key)
-   row.stages[stage].gapEv=gapEv
+   if(gapEv!==undefined)row.stages[stage].gapEv=gapEv
+   if(dos!==undefined){
+     validateDosPlot(dos)
+     row.stages[stage].dos=structuredClone(dos)
+   }
  }
  return next
 }

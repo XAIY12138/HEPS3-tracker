@@ -1,11 +1,13 @@
-import {escapeHTML as h,parseCSV} from './model.js?v=6'
-import {newTask} from './tasks.js?v=6'
-import {$,chemistry} from './views.js?v=6'
-import {icon} from './icons.js?v=6'
+import {escapeHTML as h,parseCSV} from './model.js?v=8'
+import {isPure,rowSites} from './systems.js?v=8'
+import {newTask} from './tasks.js?v=8'
+import {$,chemistry} from './views.js?v=8'
+import {icon} from './icons.js?v=8'
 
 // Preserve the first filename field as text. The later fields describe the structure.
+const vaspId=name=>/\.vasp$/i.test(name)&&name.slice(0,-5).match(/^(\d+(?:[.p]\d+)?)(?:_|$)/i)
 export function parseVasp(name,text,config){
- const match=/\.vasp$/i.test(name)&&name.slice(0,-5).match(/^(\d+(?:[.p]\d+)?)(?:_|$)/i)
+ const match=vaspId(name)
  if(!match)throw Error('文件名应以数字编号开头，编号和后续说明之间用下划线分隔。')
  const lines=text.split(/\r\n?|\n/,7)
  const fields=line=>line.split(/[!#]/,1)[0].trim().split(/\s+/)
@@ -18,17 +20,24 @@ export function parseVasp(name,text,config){
  const counts={}
  for(const [i,el] of elements.entries()){
    if(el==='P'||el==='S')continue
+   if(Number(numbers[i])===0&&!config.elements.includes(el))continue
    if(!config.elements.includes(el))throw Error('第 6 行含未配置的元素 '+el+'。')
    counts[el]=Number(numbers[i])
  }
- return newTask(config,[],{id:match[1],counts})
+ const row=newTask(config,[],{id:match[1],counts})
+ const sites=rowSites(row,config)
+ for(const [el,n] of [['P',sites],['S',3*sites]]){
+   if(elements.includes(el)&&Number(numbers[elements.indexOf(el)])!==n)throw Error('结构中 '+el+' 的原子数与 MPS₃ 比例不符。')
+ }
+ return row
 }
 
-export async function readCompositionFile(file,config){
+export async function readCompositionFile(file,config,id=''){
  if(/\.vasp$/i.test(file.name)){
    const header=file.slice(0,64*1024),text=await header.text()
    if(header.size<file.size&&text.split(/\r\n?|\n/,8).length<8)throw Error('结构文件的表头过长。')
-   return {additions:[parseVasp(file.name,text,config)],duplicates:[]}
+   if(id&&!/^\d+(?:[.p]\d+)?$/i.test(id))throw Error('请填写数字编号，可带小数点。')
+   return {additions:[parseVasp(id?id+'.vasp':file.name,text,config)],duplicates:[]}
  }
  if(!/\.(csv|tsv|txt)$/i.test(file.name))throw Error('仅支持 .vasp、.csv、.tsv 和 .txt 文件。')
  const group=parseCSV(await file.text(),config,[])
@@ -63,7 +72,7 @@ export function importCompositions({config,rows,modal,report,save,files=[]}){
      <input type="file" hidden multiple id="csv" accept=".vasp,.csv,.tsv,.txt">
    </div>
  </div>
- <p class="hint">按文件名开头的编号和第 6、7 行的元素与数量导入。金属位点应合计 ${config.metalSites}，不计 P、S。结构文件留在本机。</p>
+ <p class="hint">按第 6、7 行读取元素与数量。${isPure(config)?'每份结构只含一种金属，位点数按结构确定。':'金属位点应合计 '+config.metalSites+'，不计 P、S。'}文件名无编号时可手动填写。结构文件留在本机。</p>
  <details class="task-locations pad-top">
    <summary>粘贴 Excel 或 CSV 表格</summary>
    <label class="field pad-top">首列为 id，其他列为金属元素的原子数
@@ -101,9 +110,10 @@ export function importCompositions({config,rows,modal,report,save,files=[]}){
      if(g.reading)content='<p class="hint">正在读取…</p>'
      else if(g.error)content=`<p class="warn" role="alert">${h(g.error)}</p>`
      else{
-       content=g.additions.map(row=>`<p><code class="row-id">${h(row.id)}</code>　${chemistry(row,config)}</p>`).join('')
+       content=g.additions.map(row=>`<p><code class="row-id">${h(row.id)}</code>　${chemistry(row,config)}${isPure(config)?' · '+rowSites(row,config)+' 个金属位点':''}</p>`).join('')
        if(g.duplicates.length)content+=`<p class="hint">编号重复，已跳过 ${h(g.duplicates.join('、'))}</p>`
      }
+     if(g.file&&!g.reading)content+=`<div class="flex"><label class="field">组分编号<input data-source-id="${i}" spellcheck="false" placeholder="请填写数字编号" value="${h(g.id)}"></label><button class="btn" data-set-id="${i}">识别结构</button></div>`
      return `<div class="audit pad-top">${header}${content}</div>`
    }).join('')
  }
@@ -115,12 +125,34 @@ export function importCompositions({config,rows,modal,report,save,files=[]}){
    for(const {file,source} of batch){
      if(!list.isConnected)return
      try{Object.assign(source,await readCompositionFile(file,config))}
-     catch(e){source.error=e.message||'无法读取文件。'}
+     catch(e){
+       source.error=e.message||'无法读取文件。'
+       if(/\.vasp$/i.test(file.name)&&!vaspId(file.name))source.file=file
+     }
      source.reading=false
    }
    if(list.isConnected&&!body.inert)render()
  }
- list.onclick=e=>{
+ list.oninput=e=>{
+   if(!e.target.matches('[data-source-id]'))return
+   const source=sources[Number(e.target.dataset.sourceId)]
+   source.id=e.target.value.trim()
+   source.error='请按「识别结构」确认编号。'
+   ok.disabled=true
+ }
+ list.onclick=async e=>{
+   const button=e.target.closest('[data-set-id]')
+   if(button){
+     const source=sources[Number(button.dataset.setId)]
+     source.reading=true;render()
+     try{
+       Object.assign(source,await readCompositionFile(source.file,config,source.id))
+       delete source.error
+     }catch(error){source.error=error.message}
+     source.reading=false
+     if(list.isConnected)render()
+     return
+   }
    const el=e.target.closest('[data-remove-file]')
    if(el){sources.splice(Number(el.dataset.removeFile),1);render()}
  }

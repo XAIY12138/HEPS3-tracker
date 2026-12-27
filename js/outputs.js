@@ -1,6 +1,7 @@
-import {createParser} from './cp2k.js?v=6'
-import {createMagneticParser} from './magnetism.js?v=6'
-import {dosId} from './dos.js?v=6'
+import {createParser} from './cp2k.js?v=8'
+import {createMagneticParser} from './magnetism.js?v=8'
+import {isPure,rowSites} from './systems.js?v=8'
+import {dosId} from './dos.js?v=8'
 
 // 编号是字符串，保留末尾 0。旧文件允许 HEPS3_123p4567 前缀。
 export function identifyOutput(name){
@@ -25,15 +26,17 @@ export function identifyOutput(name){
 export function checkComposition(name,row,config){
   const {id,elements,counts}=identifyOutput(name)
   if(id&&id!==row.id)throw Error('文件编号 '+id+' 与当前组分 '+row.id+' 不符。')
-  if(elements&&(elements.length!==config.elements.length||!elements.every(e=>config.elements.includes(e))))
+  const active=config.elements.filter(e=>row.counts[e]>0)
+  if(elements&&(!elements.every(e=>config.elements.includes(e))||!active.every(e=>elements.includes(e))||
+      isPure(config)&&!counts&&elements.length!==1))
     throw Error('文件名中的元素与当前体系不符。')
-  if(counts&&config.elements.some(e=>counts[e]!== (row.counts[e]??0)))
+  if(counts&&config.elements.some(e=>(counts[e]??0)!== (row.counts[e]??0)))
     throw Error('文件名中的配比与组分记录不符。')
 }
 
 export function checkMagneticCounts(m,row,config){
   if(!m)return
-  const expected={...row.counts,P:config.metalSites,S:3*config.metalSites}
+  const sites=rowSites(row,config),expected={...row.counts,P:sites,S:3*sites}
   for(const e of new Set([...Object.keys(m.elements),...config.elements,'P','S'])){
     if((m.elements[e]?.count??0)!==(expected[e]??0))throw Error('磁矩表中 '+e+' 的原子数与组分不符，已保留原值。')
   }

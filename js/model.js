@@ -1,5 +1,6 @@
-import {validateMagnetism} from './magnetism.js?v=6'
-import {withSystem} from './systems.js?v=6'
+import {validateMagnetism,absoluteMoment} from './magnetism.js?v=8'
+import {withSystem,isPure,pureSystem,validMetals,rowSites} from './systems.js?v=8'
+import {validateDosPlot} from './dos.js?v=8'
 export const escapeHTML = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const keyPattern=/^[a-zA-Z][\w-]*$/
 const idPattern=/^\d+(?:\.\d+)?$/
@@ -14,9 +15,10 @@ const eventId=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 export function validateData(config,data,{publicView=false}={}){
   check(config?.version===1 && data?.version===1 && Array.isArray(data.compositions),'数据格式或版本不匹配。')
   const effective=withSystem(config,data)
-  check(config.metalSites===effective.metalSites&&JSON.stringify(config.elements)===JSON.stringify(effective.elements),'体系与配置不符。')
+  check(isPure(config)===isPure(effective)&&config.metalSites===effective.metalSites&&JSON.stringify(config.elements)===JSON.stringify(effective.elements),'体系与配置不符。')
   const {metalSites,elements,stages,statuses,clusters}=config
-  check(Number.isSafeInteger(metalSites)&&metalSites>0,'金属位点总数应为正整数。')
+  if(isPure(config))check(metalSites===null&&JSON.stringify(elements)===JSON.stringify(pureSystem().elements),'纯相配置无效。')
+  else check(Number.isSafeInteger(metalSites)&&metalSites>0,'金属位点总数应为正整数。')
   check(Array.isArray(elements)&&elements.length&&unique(elements)&&elements.every(k=>typeof k==='string'&&/^[A-Z][a-z]?$/.test(k)&&!['P','S'].includes(k)),'请核对金属元素列表。')
   for(const [list,field,title] of [[stages,'key','阶段'],[statuses,'key','状态'],[clusters,'id','集群']]){
     check(Array.isArray(list)&&list.every(x=>simple(x)&&nonempty(x[field])&&named(x[field])&&nonempty(field==='id'?x.name:x.label))&&unique(list.map(x=>x[field])),title+'配置有误，名称与编号不能为空，编号不能重复。')
@@ -29,7 +31,7 @@ export function validateData(config,data,{publicView=false}={}){
     check(simple(row)&&typeof row.id==='string'&&idPattern.test(row.id),'编号必须是数字字符串，可包含小数点。')
     const id=row.id
     check(!seen.has(id),'编号重复 '+id); seen.add(id)
-    check(simple(row.counts)&&Object.entries(row.counts).every(([k,v])=>elements.includes(k)&&Number.isSafeInteger(v)&&v>=0)&&Object.values(row.counts).reduce((a,b)=>a+b,0)===metalSites,id+' 的金属位点数必须合计 '+metalSites+'，且元素必须已配置。')
+    check(validMetals(row.counts,config),isPure(config)?id+' 纯相只允许一种金属，位点数须为正整数。':id+' 的金属位点数必须合计 '+metalSites+'，且元素必须已配置。')
     check(simple(row.stages)&&keys.every(k=>Object.hasOwn(row.stages,k))&&Object.keys(row.stages).every(k=>keys.includes(k)),id+' 的阶段与配置不符。')
     check(row.notes==null||typeof row.notes==='string',id+' 的备注须为文字。')
     check(row.updatedAt==null||(nonempty(row.updatedAt)&&Number.isFinite(Date.parse(row.updatedAt))),id+' 更新时间无效。')
@@ -42,9 +44,11 @@ export function validateData(config,data,{publicView=false}={}){
       check(simple(s)&&allowed.includes(s.status),field+' 的状态未配置。')
       check(s.cluster==null||s.cluster===''||clusters.some(x=>x.id===s.cluster),field+' 的集群未配置。')
       for(const key of ['jobId','path','resultPath','notes','magneticMoment'])check(s[key]==null||typeof s[key]==='string',field+' '+key+' 应为文本。')
+      if(s.dos!==undefined)validateDosPlot(s.dos)
       if(s.magnetism!==undefined){
         validateMagnetism(s.magnetism)
         const groups=s.magnetism.elements
+        if(isPure(config))check(groups.P?.count===rowSites(row,config)&&groups.S?.count===3*rowSites(row,config),field+' 磁矩表与纯相位点数不符。')
         check(elements.every(e=>(groups[e]?.count??0)===(row.counts[e]??0))&&
           Object.keys(groups).every(e=>elements.includes(e)||e==='P'||e==='S'),field+' 磁矩表与组成元素或原子数不符。')
       }
@@ -125,7 +129,7 @@ export function formatDuration(seconds){
   return (hours>0&&hours<0.01?hours:hours.toFixed(2))+' 小时'
 }
 export function formula(row,config){
-  return config.elements.filter(el=>row.counts[el]>0).map(el=>el+row.counts[el]).join('')+'(PS3)'+config.metalSites
+  return config.elements.filter(el=>row.counts[el]>0).map(el=>el+row.counts[el]).join('')+'(PS3)'+rowSites(row,config)
 }
 export function parseCSV(source,config,existing){
   const lines=source.replace(/^\uFEFF/,'').split(/\r\n?|\n/).filter(s=>s.trim())
@@ -149,10 +153,10 @@ function cell(value){
   return '"'+v.replaceAll('"','""')+'"'
 }
 export function toCSV(rows,config,includePath=false){
-  const keys=['status','owner','cluster',...(includePath?['path']:[]),'durationHours','gapEv','magneticMoment','spinMethod','totalMuB','elementMomentsMuB','updatedAt','updatedBy']
+  const keys=['status','owner','cluster',...(includePath?['path']:[]),'durationHours','gapEv','magneticMoment','spinMethod','totalMuB','absoluteSumMuB','elementMomentsMuB','updatedAt','updatedBy']
   const header=['id',...config.elements,'formula','overall','gapEv','updatedAt','updatedBy',...config.stages.flatMap(s=>keys.map(k=>s.key+'.'+k))]
   const stageCells=s=>keys.map(k=>k==='durationHours'?durationHours(s.durationSeconds):k==='cluster'?clusterName(config,s.cluster):
-    k==='spinMethod'?s.magnetism?.method:k==='totalMuB'?s.magnetism?.total:
+    k==='spinMethod'?s.magnetism?.method:k==='totalMuB'?s.magnetism?.total:k==='absoluteSumMuB'?absoluteMoment(s.magnetism):
     k==='elementMomentsMuB'?(s.magnetism?JSON.stringify(s.magnetism.elements):''):s[k])
   const values=rows.map(row=>[row.id,...config.elements.map(el=>row.counts[el]??0),formula(row,config),overall(row),gap(row,config),row.updatedAt,row.updatedBy,...config.stages.flatMap(s=>stageCells(row.stages[s.key]))])
   return '\uFEFF'+[header,...values].map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n'

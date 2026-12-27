@@ -1,8 +1,9 @@
-import {validateData,activeClusters,clusterName,escapeHTML as h} from './model.js?v=6'
-import {$,options,chemistry} from './views.js?v=6'
-import {icon} from './icons.js?v=6'
+import {validateData,activeClusters,clusterName,escapeHTML as h} from './model.js?v=8'
+import {$,options,chemistry} from './views.js?v=8'
+import {isPure,rowSites} from './systems.js?v=8'
+import {icon} from './icons.js?v=8'
 
-const labels={status:'状态',owner:'负责人',cluster:'集群',jobId:'作业号',path:'计算目录',resultPath:'结果位置',submittedAt:'提交时间',startedAt:'开始时间',endedAt:'结束时间',durationSeconds:'计算时间',cores:'核数',nodes:'节点数',gapEv:'带隙',magneticMoment:'磁矩情况（磁序）',magnetism:'磁矩分析',energyHa:'总能量',notes:'备注'}
+const labels={status:'状态',owner:'负责人',cluster:'集群',jobId:'作业号',path:'计算目录',resultPath:'结果位置',submittedAt:'提交时间',startedAt:'开始时间',endedAt:'结束时间',durationSeconds:'计算时间',cores:'核数',nodes:'节点数',gapEv:'带隙',dos:'总 DOS',magneticMoment:'磁矩情况（磁序）',magnetism:'磁矩分析',energyHa:'总能量',notes:'备注'}
 export function newTask(config,rows,{id,counts,owner='',cluster='',path=''}){
  id=id.trim().replace(/^(\d+)[pP](\d+)$/,'$1.$2')
  if(rows.some(r=>r.id===id))throw Error('已有编号 '+id+'，请核对后使用其他编号。')
@@ -26,7 +27,7 @@ export function audit(config,base,next,actor,at=new Date().toISOString()){
    const stages={...row.stages}
    for(const {key,label} of config.stages){
      const before=prev?.stages[key]||{status:'todo'},after=stages[key]
-     const diff=Object.keys(labels).filter(k=>k==='magnetism'?JSON.stringify(before[k])!==JSON.stringify(after[k]):before[k]!==after[k])
+     const diff=Object.keys(labels).filter(k=>k==='magnetism'||k==='dos'?JSON.stringify(before[k])!==JSON.stringify(after[k]):before[k]!==after[k])
      if(!diff.length)continue
      if(diff.includes('owner')&&before.owner&&before.owner!==actor)
        throw Error(label+' 已由 '+before.owner+' 负责，请本人释放或转交。')
@@ -48,7 +49,9 @@ export function audit(config,base,next,actor,at=new Date().toISOString()){
 }
 
 export function addTask({config:c,rows,actor,local,modal,save,seed}){
- const first=c.stages[0],last=c.elements.at(-1)
+ const first=c.stages[0],last=c.elements.at(-1),pure=isPure(c)
+ const metalOf=row=>c.elements.find(e=>row?.counts[e]>0)||c.elements[0]
+ const initialMetal=metalOf(seed)
  const canClaim=c.statuses.some(s=>s.key==='claimed')
  const clusterChoices=[['','暂不指定'],...activeClusters(c).map(o=>[o.id,o.short||o.name])]
  modal({title:'添加任务',style:'task',html:`
@@ -57,9 +60,12 @@ export function addTask({config:c,rows,actor,local,modal,save,seed}){
  <label class="field">组分编号<input id="taskId" autofocus spellcheck="false" autocomplete="off" placeholder="数字或带小数点的编号"></label>
  <label class="field">沿用已有配比<select id="preset">${options([['','手动填写'],...rows.map(r=>[r.id,r.id])],seed?.id||'')}</select></label>
  <div class="full">
- <div class="row-between"><h3>金属原子数</h3><button class="link" id="fillLast">用 ${last} 补足</button></div>
- <div class="metals">${c.elements.map(e=>`<label class="field">${e}<input data-metal="${e}" type="number" min="0" max="${c.metalSites}" step="1" inputmode="numeric" placeholder="0" value="${seed?.counts[e]??''}"></label>`).join('')}</div>
- <div class="balance" role="status"><div class="row-between"><strong id="balance"></strong><span id="formula" class="formula"></span></div><div class="track"><i></i></div></div>
+ ${pure?`<div class="formgrid">
+ <label class="field">纯相金属<select id="pureMetal">${options(c.elements.map(e=>[e,e+'PS₃']),initialMetal)}</select></label>
+ <label class="field">金属位点数<input data-metal="${initialMetal}" type="number" required min="1" step="1" inputmode="numeric" placeholder="按结构填写，如 112" value="${seed?rowSites(seed,c):''}"></label>
+ </div>`:`<div class="row-between"><h3>金属原子数</h3><button class="link" id="fillLast">用 ${last} 补足</button></div>
+ <div class="metals">${c.elements.map(e=>`<label class="field">${e}<input data-metal="${e}" type="number" min="0" max="${c.metalSites}" step="1" inputmode="numeric" placeholder="0" value="${seed?.counts[e]??''}"></label>`).join('')}</div>`}
+ <div class="balance" role="status"><div class="row-between"><strong id="balance"></strong><span id="formula" class="formula"></span></div><div class="track" ${pure?'hidden':''}><i></i></div></div>
  </div>
  <label class="field">${h(first.label)} · 集群<select id="taskCluster">${options(clusterChoices,'')}</select></label>
  <label class="field">记录人<input id="taskActor" maxlength="40" value="${h(actor)}" placeholder="可选，留空记为本机" ${local?'':'readonly'}></label>
@@ -70,7 +76,7 @@ export function addTask({config:c,rows,actor,local,modal,save,seed}){
  confirm:'添加任务',onConfirm:async()=>{
    const name=$('#taskActor').value.trim(),take=$('#take')?.checked
    if(take&&!name)throw Error('请先填入你的署名，再认领第一阶段。')
-   if(inputs.some(el=>!el.checkValidity()))throw Error('请填写非负整数，空白按 0 计算。')
+   if(inputs.some(el=>!el.checkValidity()))throw Error(pure?'请填写该结构中金属原子的实际数量。':'请填写非负整数，空白按 0 计算。')
    const row=newTask(c,rows,{id:$('#taskId').value,counts:counts(),owner:take?name:'',cluster:$('#taskCluster').value,
      path:$('#taskPath').value})
    await save(row,name,$('#more').checked)
@@ -80,18 +86,28 @@ export function addTask({config:c,rows,actor,local,modal,save,seed}){
  function update(){
    const values=counts(),sum=Object.values(values).reduce((a,b)=>a+b,0),left=c.metalSites-sum
    const invalid=inputs.some(el=>!el.checkValidity())
+   if(pure){
+     $('#balance').textContent=invalid?'每条记录按超胞实际位点数保存':sum+' 个金属位点 · '+(sum*5)+' 个原子'
+     $('#formula').innerHTML=invalid?'':chemistry({counts:values},c)
+     return
+   }
    $('#balance').textContent=invalid?'请填写非负整数':sum+' / '+c.metalSites+(left>0?' · 还差 '+left:left<0?' · 超出 '+(-left):' · 已配平')
    $('.balance').classList.toggle('warn',invalid||left<0)
    $('.balance .track i').style.width=Math.min(100,Math.max(0,sum*100/c.metalSites))+'%'
    $('#formula').innerHTML=invalid||!sum?'':chemistry({counts:values},c)
  }
  inputs.forEach(el=>el.oninput=()=>{$('#preset').value='';update()})
+ if(pure)$('#pureMetal').onchange=e=>{
+   inputs[0].dataset.metal=e.target.value
+   $('#preset').value='';update()
+ }
  $('#preset').onchange=e=>{
    const row=rows.find(r=>r.id===e.target.value)
+   if(pure)inputs[0].dataset.metal=$('#pureMetal').value=metalOf(row)
    for(const el of inputs)el.value=row?.counts[el.dataset.metal]??''
    update()
  }
- $('#fillLast').onclick=()=>{
+ if(!pure)$('#fillLast').onclick=()=>{
    inputs.at(-1).value=Math.max(0,c.metalSites-inputs.slice(0,-1).reduce((sum,i)=>sum+Number(i.value),0))
    $('#preset').value='';update()
  }

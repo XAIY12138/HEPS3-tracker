@@ -1,10 +1,11 @@
 
-import {escapeHTML as h,nextStage,formatDuration,durationHours,activeClusters} from './model.js?v=6'
-import {stageGap} from './gaps.js?v=6'
-import {renderMoments} from './moments.js?v=6'
-import {stageTiming} from './timings.js?v=6'
-import {icon} from './icons.js?v=6'
-import {$,chemistry,fractions,options} from './views.js?v=6'
+import {escapeHTML as h,nextStage,formatDuration,durationHours,activeClusters} from './model.js?v=8'
+import {stageGap} from './gaps.js?v=8'
+import {rowSites} from './systems.js?v=8'
+import {renderMoments} from './moments.js?v=8'
+import {stageTiming} from './timings.js?v=8'
+import {icon} from './icons.js?v=8'
+import {$,chemistry,fractions,options} from './views.js?v=8'
 
 export function editRow({config:c,row,stage,output,store,modal,report,save,mode,actor,edit}){
  if(mode==='board'){
@@ -24,9 +25,9 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
  let key=selected, token=0
  const fields=()=>$('#stageFields')
  const dialog=$('#dialog')
- modal({title:'组分 '+row.id,style:'sheet',html:`<div class="row-between"><span class="formula">${chemistry(row,c)}</span><small>${c.metalSites} 个金属位点</small></div>
+ modal({title:'组分 '+row.id,style:'sheet',html:`<div class="row-between"><span class="formula">${chemistry(row,c)}</span><small>${rowSites(row,c)} 个金属位点</small></div>
  <p class="hint">${fractions(row,c)}</p>
- ${!edit?'<p class="form-note">当前体系只读，可查看计算记录和导出磁矩。</p>':''}
+ ${!edit?'<p class="form-note">当前体系只读，可查看记录、导出总 DOS 图和磁矩。</p>':''}
  ${local&&edit?`<label class="flex signer">我的署名<input id="editorActor" maxlength="40" autocomplete="off" value="${h(actor)}" placeholder="认领前填写，留空记为本机"></label>`:''}
  <div class="tabs"></div><div id="stageFields"></div>
  <button class="link pad-top" id="history">${icon('clock')} 查看修改历史</button><div id="historyList"></div>`,
@@ -41,6 +42,8 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
  function collect(){
   if(!edit)return
   if($('#stageTiming').dataset.reading==='true')throw Error('正在读取时间与磁矩，请稍后再操作。')
+  if($('#stageGap').dataset.reading)throw Error('正在读取总 DOS，请稍后再操作。')
+  if($('#stageGap').dataset.invalid)throw Error('总 DOS 图无效，请检查能量零点、纵轴上限或取消勾选保存。')
   const s={...draft.stages[key]}
   for(const el of fields().querySelectorAll('[data-field]')){
    if(!el.reportValidity())throw Error('请检查输入内容。')
@@ -92,7 +95,7 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
   <label class="field">计算时间（小时）<input type="number" data-field="durationHours" min="0" step="any" value="${h(durationHours(s.durationSeconds))}" placeholder="拖入 .out 或手动填写" ${disabled}></label>
   <label class="field">磁序 · 手动确认<input type="text" data-field="magneticMoment" autocomplete="off" value="${h(s.magneticMoment)}" placeholder="如 FM、AFM 或待确认" ${disabled}></label>
   <section class="full moments" id="magneticData" hidden></section>
-  ${edit?'<div class="full" id="stageGap"></div>':''}
+  <div class="full" id="stageGap"></div>
   <label class="field full">带隙（eV）<input type="number" data-field="gapEv" min="0" step="any" value="${h(s.gapEv)}" ${disabled}></label></div>`
   const path=$('#calcPath'),cover=$('#pathCover'),toggle=$('#showPath'),copy=$('#copyPath')
   path.value=s.path??''
@@ -116,6 +119,7 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
   }
   const moments=table=>renderMoments($('#magneticData'),table,row.id,key)
   moments(s.magnetism)
+  stageGap($('#stageGap'),row.id,stageInfo,get('gapEv'),row,c,s,edit)
   if(!edit)return
   const owner=get('owner'),status=get('status'),claim=$('#claim')
   function assignment(){
@@ -151,7 +155,6 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
     $('#stageTiming').scrollIntoView({block:'nearest'})
     readOutput([file])
   }
-  stageGap($('#stageGap'),row.id,stageInfo,get('gapEv'),row,c)
  }
  draw()
  $('.tabs').onclick=e=>{

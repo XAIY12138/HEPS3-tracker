@@ -1,6 +1,7 @@
-import {activeClusters,escapeHTML as h} from './model.js?v=6'
-import {newTask} from './tasks.js?v=6'
-import {$,chemistry,options} from './views.js?v=6'
+import {activeClusters,escapeHTML as h} from './model.js?v=8'
+import {validMetals,isPure,rowSites} from './systems.js?v=8'
+import {newTask} from './tasks.js?v=8'
+import {$,chemistry,options} from './views.js?v=8'
 
 function checkItems(items){
  if(!Array.isArray(items)||!items.length||items.length>256)throw Error('一次可登记 1 至 256 份输入。')
@@ -9,17 +10,16 @@ function checkItems(items){
 // 只取清单所需的金属计数，不复制输入文件、计算参数、初始磁矩或本机路径。
 function metalCounts(item,c){
  const counts=item?.counts
- if(!counts||typeof counts!=='object'||Array.isArray(counts)||
-   Object.entries(counts).some(([key,n])=>!c.elements.includes(key)||!Number.isSafeInteger(n)||n<0||n>c.metalSites)||
-   Object.values(counts).reduce((a,b)=>a+b,0)!==c.metalSites){
-   throw Error('请核对金属元素及原子数，合计须为 '+c.metalSites+'。')
+ if(!validMetals(counts,c)){
+   if(isPure(c))throw Error('纯相只接受一种金属，请切换到与结构相符的体系。')
+   throw Error('请核对金属元素及原子数，合计须为 '+c.metalSites+'。如元素不同，请先在「组成元素」中切换或新增体系。')
  }
  return Object.fromEntries(c.elements.map(el=>[el,Object.hasOwn(counts,el)?counts[el]:0]))
 }
 
 const fileName=value=>typeof value==='string'&&value.length<=512&&/^[^/\\\x00-\x1f\x7f]+\.inp$/i.test(value)?value:''
 const stageKey=(item,c)=>['d3bj_600Ry','hse_dos'].includes(item?.stage)&&c.stages.find(s=>s.key===item.stage)
-const progressFields=['submittedAt','startedAt','endedAt','jobId','durationSeconds','gapEv','energyHa','magneticMoment','magnetism']
+const progressFields=['submittedAt','startedAt','endedAt','jobId','durationSeconds','gapEv','dos','energyHa','magneticMoment','magnetism']
 
 // 同一体系中按编号定位，允许一份结构分别生成优化和 DOS。任何冲突都不返回部分修改。
 export function prepareRegistration({items,config:c,rows,actor='',claim=false}){
@@ -75,7 +75,10 @@ export function registerInputs({items,config:c,rows,modal,report,actor,local,sys
  const entries=Array.from(items,(item,i)=>{
    const stage=stageKey(item,c)
    let formula=''
-   try{formula=chemistry({counts:metalCounts(item,c)},c)}catch{/* 在预览中逐项显示校验结果。 */}
+   try{
+     const row={counts:metalCounts(item,c)}
+     formula=chemistry(row,c)+(isPure(c)?' · '+rowSites(row,c)+' 个金属位点':'')
+   }catch{/* 在预览中逐项显示校验结果。 */}
    const known=choices.some(([id])=>id===item?.cluster)
    return `<section class="audit">
      <div class="row-between"><label class="flex"><input type="checkbox" checked data-include>登记第 ${i+1} 项 · ${h(stage?.label||'阶段未知')}</label>

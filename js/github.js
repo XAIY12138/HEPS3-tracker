@@ -1,5 +1,5 @@
-import { validateData, inheritsCellClaim } from './model.js?v=6';
-import { systemKey, withSystem, makeSystem, parseElements, sameElements } from './systems.js?v=6';
+import { validateData, inheritsCellClaim } from './model.js?v=8';
+import { systemKey, withSystem, makeSystem, pureSystem, isPure, parseElements, sameElements } from './systems.js?v=8';
 
 const CONFIG = 'data/config.json';
 const isSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value);
@@ -11,8 +11,9 @@ function batchPath(batch) {
   return batch === 1 ? 'data/compositions.json' : `data/compositions-${batch}.json`;
 }
 
-// 体系名同时用于文件路径。仓库目录和界面传入的值都要按元素重新解析。
+// 纯相集合使用独立的保留键，不与相同元素的合金体系共用数据文件。
 function keyElements(key) {
+  if (key === 'pure') return pureSystem().elements;
   if (typeof key !== 'string' || !/^(?:[A-Z][a-z]?)+PS3$/.test(key)) {
     throw new Error('组成元素名称无效。');
   }
@@ -21,11 +22,21 @@ function keyElements(key) {
 
 function encode(data) {
   const bytes = new TextEncoder().encode(JSON.stringify(data, null, 2) + '\n');
+  if (bytes.toBase64) return bytes.toBase64();
   let binary = '';
   for (let i = 0; i < bytes.length; i += 16384) {
     binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
   }
   return btoa(binary);
+}
+
+// 包含多张总 DOS 的记录可能很大，旧浏览器也避免构造逐字符的普通数组。
+function decodeBytes(content) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(content);
+  const binary = atob(content);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 function same(a, b) {
@@ -75,6 +86,10 @@ function mergeFields(base, local, remote, path, kind) {
   // 即使两人的认领内容逐字相同，也必须先核对负责人。
   if (kind === 'stage') {
     const [b, l, r] = [base, local, remote].map(stageFields);
+    // 曲线和能量参考必须来自同一份记录，不能把两个版本逐字段拼合。
+    if (!same(l.dos, b.dos) && !same(r.dos, b.dos) && !same(l.dos, r.dos)) {
+      throw new Error(`${path} 的总 DOS 已被同时修改，未提交。请刷新并核对曲线。`);
+    }
     if ((l.owner !== b.owner && !same(r, b)) || (r.owner !== b.owner && !same(l, b))) {
       throw new Error(`${path} 负责人变更与另一项操作冲突，未提交。请重新加载并核对认领情况。`);
     }
@@ -127,6 +142,7 @@ class ApiError extends Error {
       403: '权限不足或请求过于频繁，请检查令牌权限，稍后重试。',
       404: '找不到私有仓库或数据文件，请检查仓库名、文件路径和令牌权限。',
       409: '数据仍在变更，请重新加载后核对。',
+        413: '数据文件过大，GitHub 拒绝了提交。请保留本地曲线并核对文件大小。',
       422: '提交未通过，请检查分支规则和数据文件。',
     }[status];
     super(reason || `GitHub 请求失败（HTTP ${status}）。`);
@@ -283,10 +299,17 @@ export class GitHubStore {
   }
 
   async createSystem(elements, metalSites) {
+    return this.#createSystem(makeSystem(structuredClone(elements), metalSites));
+  }
+
+  async createPureSystem() {
+    return this.#createSystem(pureSystem());
+  }
+
+  async #createSystem(system) {
     if (this.#busy) throw new Error('正在读写数据，请稍后重试。');
     const state = this.#state;
     if (!state) throw new Error('请先加载私有仓库。');
-    const system = makeSystem(structuredClone(elements), metalSites);
     const key = systemKey(system);
     keyElements(key);
     const data = { version: 1, system, compositions: [] };
@@ -299,7 +322,8 @@ export class GitHubStore {
       if (!entries.some(entry => entry?.name === 'config.json' && entry.sha === state.config.sha)) {
         throw new Error('配置已变更，请重新加载后核对。');
       }
-      if (this.systems.some(item => sameElements(keyElements(item.key), system.elements))) {
+      if (this.systems.some(item => item.key === key ||
+          (!isPure(system) && item.key !== 'pure' && sameElements(keyElements(item.key), system.elements)))) {
         throw new Error('该组成元素的体系已存在，请直接打开。');
       }
       // 无 sha 的创建操作不能覆盖他人刚刚创建的同名体系。
@@ -368,7 +392,7 @@ export class GitHubStore {
       throw new Error(`无法读取 ${path} 的内容。`);
     }
     try {
-      const bytes = Uint8Array.from(atob(blob.content), ch => ch.charCodeAt(0));
+      const bytes = decodeBytes(blob.content);
       const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
       return { sha, value: JSON.parse(text) };
     } catch {
@@ -383,11 +407,11 @@ export class GitHubStore {
     const key = systemKey(config);
     if (this.#targetKey && key !== this.#targetKey) throw new Error('组成元素与所选体系不一致。');
     if (this.#path === batchPath(this.#batch)) {
-      if (!same(config.elements, shared.elements) || config.metalSites !== shared.metalSites) {
+      if (isPure(config) || !same(config.elements, shared.elements) || config.metalSites !== shared.metalSites) {
         throw new Error('默认体系与共享配置的组成元素或金属位点数不一致。');
       }
     } else if (!data.system || this.#path !== `data/system-${key}.json` ||
-               sameElements(config.elements, shared.elements)) {
+               (!isPure(config) && sameElements(config.elements, shared.elements))) {
       throw new Error('体系文件名与组成元素不符，或该体系与默认体系重复。');
     }
     return config;

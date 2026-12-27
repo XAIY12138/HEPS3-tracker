@@ -1,17 +1,17 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=6'
-import {systemKey,parseElements} from './systems.js?v=6'
-import {identifyOutput,checkComposition} from './outputs.js?v=6'
-import {registerInputs} from './register.js?v=6'
-import {demo} from './demo.js?v=6'
-import {icon} from './icons.js?v=6'
-import {GitHubStore} from './github.js?v=6'
-import {editRow} from './editor.js?v=6'
-import {importCompositions} from './imports.js?v=6'
-import {importGaps} from './gaps.js?v=6'
-import {audit,addTask,locations} from './tasks.js?v=6'
-import {boardRepo,boardStore} from './board.js?v=6'
-import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=6'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=8'
+import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=8'
+import {identifyOutput,checkComposition} from './outputs.js?v=8'
+import {registerInputs} from './register.js?v=8'
+import {demo} from './demo.js?v=8'
+import {icon} from './icons.js?v=8'
+import {GitHubStore} from './github.js?v=8'
+import {editRow} from './editor.js?v=8'
+import {importCompositions} from './imports.js?v=8'
+import {importGaps} from './gaps.js?v=8'
+import {audit,addTask,locations} from './tasks.js?v=8'
+import {boardRepo,boardStore} from './board.js?v=8'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=8'
 
 let snapshot,state,axis,metric,store,mode,filtered=[],f,timer,saving=false
 const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
@@ -31,7 +31,7 @@ function localStore(key=''){
    const reply=await fetch(url,{method:body?'POST':'GET',headers:{'X-HEPS3':localKey,'Content-Type':'application/json'},body:body&&JSON.stringify({...body,systemKey:key}),cache:'no-store',redirect:'error',credentials:'omit'})
    if(!reply.ok)throw Error(({409:'体系已存在或数据版本已变化，请刷新后再试。',403:'当前体系只读或无权修改。',423:'数据被锁定，请刷新后重试。',413:'数据超出本地写入上限。'})[reply.status]||'无法访问本机私有数据，请检查启动窗口和数据文件。')
    const value=await reply.json()
-   if(body?.action==='create')return value.key
+   if(body?.action==='create'||body?.action==='createPure')return value.key
    validateData(value.config,value.data)
    key=systemKey(value.config)
    systems=value.systems||[{key,legacyBatch:0}]
@@ -39,6 +39,7 @@ function localStore(key=''){
  }
  return {load:()=>request(),save:(_,data)=>request({data,version:snapshot.version}),clear:()=>{},
    get systems(){return systems},openSystem:localStore,
+   createPureSystem:()=>request({action:'createPure'}),
    createSystem:(elements,metalSites)=>request({action:'create',elements,metalSites}),
    setArchived:archived=>request({action:'archive',archived,version:snapshot.version})}
 }
@@ -170,9 +171,9 @@ function render(){
  const limited=mode==='demo'||mode==='board'
  $('#source').innerHTML=icon(limited?'db':'lock')+(limited?'连接私有库':sourceNames[mode])+icon('down',14)
  $('#intro').innerHTML=`<div><div class="hero-title"><h1>计算总览</h1><span class="tag">${mode==='demo'?'虚构演示 · 只读':mode==='board'?'公开进度 · 只读':mode==='local'?'仅本机':writable?'共享任务':'私有库 · 只读'}</span></div>
- <p class="muted">${c.elements.join(' · ')}<span> / </span>${c.metalSites} 个金属位点<span> / </span>${c.stages.length} 个阶段</p></div>
+ <p class="muted">${isPure(c)?'单金属 MPS₃ · 各结构按实际位点数记录':c.elements.join(' · ')+'<span> / </span>'+c.metalSites+' 个金属位点'}<span> / </span>${c.stages.length} 个阶段</p></div>
  <div class="action-stack"><div class="actions">
- <button id="gaps" class="btn" title="拖入 CP2K curve.dos，预览总态密度曲线">${icon('curve')}读取带隙</button>
+ <button id="gaps" class="btn" title="拖入 CP2K curve.dos，预览总态密度曲线">${icon('curve')}带隙与总 DOS</button>
  <button id="export" class="btn">${icon('export')}导出 CSV</button>
  ${mode==='board'?'':'<button id="import" class="btn" title="也可以直接拖入 .vasp 或 CSV 文件">'+icon('import')+'导入组分</button>'}
  <button id="add" class="btn primary" ${writable?'':'title="连接可写的私有数据仓库后添加"'}>${icon('plus')}添加任务</button></div>
@@ -195,7 +196,8 @@ function renderSystems(){
  const active={key:currentKey(),legacyBatch:store?.legacy?store.batch:0}
  const items=[...systems]
  if(!items.some(s=>systemValue(s)===systemValue(active)))items.unshift(active)
- const choices=items.map(item=>'<option value="'+h(systemValue(item))+'"'+(systemValue(item)===systemValue(active)?' selected':'')+'>'+h(item.key)+(item.legacyBatch?' · 旧清单 '+item.legacyBatch+'（只读）':'')+'</option>').join('')
+ if(!items.some(s=>s.key==='pure'))items.push({key:'pure',legacyBatch:0})
+ const choices=items.map(item=>'<option value="'+h(systemValue(item))+'"'+(systemValue(item)===systemValue(active)?' selected':'')+'>'+h(systemLabel(item.key))+(item.legacyBatch?' · 旧清单 '+item.legacyBatch+'（只读）':'')+'</option>').join('')
  const create=storeCanWrite?'<option value="new">＋ 新增体系</option>':''
  const html='<label class="batch-switch">组成元素<select data-system-select '+(!store?.openSystem||switching?'disabled':'')+'>'+choices+create+'</select></label>'
  $('.hero-title .system-tools')?.remove()
@@ -203,7 +205,7 @@ function renderSystems(){
  $('.hero-title').insertAdjacentHTML('beforeend','<div class="system-tools">'+html+archive+'</div>')
  if($('#toggleArchive'))$('#toggleArchive').onclick=toggleArchive
  $('#workshopBatch').innerHTML=html
- $('#workshopNote').textContent=locked()?'当前体系只读，可转换文件，不能登记。':writable?'文件仅在本机转换，确认后登记到 '+currentKey():'可直接转换文件，连接可写的私有库后可登记'
+ $('#workshopNote').textContent=locked()?'当前体系只读，可转换文件，不能登记。':writable?'文件仅在本机转换，确认后登记到 '+systemLabel(currentKey()):'可直接转换文件，连接可写的私有库后可登记'
  if(locked()){
    $('.hero-title .tag').textContent=archived()?'已封存 · 只读':'旧清单 · 只读'
    for(const id of ['gaps','add','import'])$('#'+id)?.remove()
@@ -224,18 +226,29 @@ async function switchSystem(key,legacyBatch=0){
    if(store!==original)return
    setSource(mode,next,payload,identity,true)
  }catch(e){
-   if(store===original)notify('无法打开 '+key+'。'+e.message)
+   if(store===original)notify('无法打开 '+systemLabel(key)+'。'+e.message)
  }finally{
    if(next&&next!==store)next.clear()
    switching=false;$('#top').inert=false;$('#source').disabled=false
    renderSystems();syncLabel()
  }
 }
+function newPureSystem(){
+ if(!storeCanWrite)return notify('尚未建立纯相清单。请连接有写入权限的私有库后创建。')
+ const client=store
+ modal({title:'创建纯相清单',html:'<p>将 NiPS₃、MnPS₃ 等单金属材料放在同一清单中。每个结构单独记录金属位点数，支持不同大小的超胞。</p><p class="hint">只新建空清单，现有体系和计算记录保持不变。</p>',confirm:'创建并切换',onConfirm:async()=>{
+   const key=await client.createPureSystem()
+   if(store!==client)return
+   if(!systems.some(item=>item.key===key))systems.push({key,legacyBatch:0})
+   dialog.close()
+   await switchSystem(key)
+ }})
+}
 function newSystem(){
  if(!storeCanWrite)return
  const client=store
  modal({title:'新增体系',html:'<label class="field">金属元素<input id="newElements" maxlength="120" placeholder="例如 MgMnFeCoNi"></label>'+
- '<label class="field pad-top">金属位点总数<input type="number" min="1" step="1" id="sites" value="'+state.config.metalSites+'"></label>'+
+ '<label class="field pad-top">金属位点总数<input type="number" min="1" step="1" id="sites" value="'+(state.config.metalSites??98)+'"></label>'+
  '<p class="hint">自动补上 PS₃。同一组元素的不同配比，请在已有体系中添加任务。</p>',confirm:'创建并切换',onConfirm:async()=>{
    const elements=parseElements($('#newElements').value)
    const key=await client.createSystem(elements,$('#sites').valueAsNumber)
@@ -247,7 +260,7 @@ function newSystem(){
 }
 function toggleArchive(){
  if(!storeCanWrite||store.legacy||switching)return
- const client=store,expected=snapshot.data,target=!archived(),key=currentKey()
+ const client=store,expected=snapshot.data,target=!archived(),key=systemLabel(currentKey())
  const action=target?'封存数据':'数据解封'
  modal({title:action,html:'<strong>'+h(key)+' · '+expected.compositions.length+' 个组分</strong><p>'+
    (target?'封存后，整个体系只能查看和导出。新增、修改、删除、登记和工作站录入都会暂停，直到手动解封。':'解封后，有写入权限的成员可以重新修改这个体系。')+'</p>',confirm:action,onConfirm:async()=>{
@@ -265,11 +278,12 @@ document.addEventListener('change',async e=>{
  if(value==='new')return newSystem()
  const item=systems.find(x=>systemValue(x)===value)
  if(item)await switchSystem(item.key,item.legacyBatch)
+ else if(value==='pure')newPureSystem()
 })
 function visitRow(el){openRow(el.dataset.id,el.dataset.stage)}
 // The preview runs without access to GitHub, the parent DOM or credentials.
 function showWorkshop(){
- if(!$('#workshop').hidden&&!frame.hasAttribute('src'))frame.src='./workshop.html?v=7'
+ if(!$('#workshop').hidden&&!frame.hasAttribute('src'))frame.src='./workshop.html?v=8'
 }
 function connectWorkshop(event){
  if(event.target!==frame)return
@@ -284,10 +298,10 @@ function connectWorkshop(event){
    const {config,data}=state
    try{
      registerInputs({items:msg.items,config,rows:data.compositions,modal,report,actor,local:mode==='local',
-       systemLabel:currentKey(),save:async(rows,name)=>{
+       systemLabel:systemLabel(currentKey()),save:async(rows,name)=>{
          await commit({...data,compositions:rows},'register inputs in '+currentKey(),name)
          reset();draw()
-         notify('已登记到'+currentKey()+'，可返回总览查看。尚未提交计算。')
+         notify('已登记到'+systemLabel(currentKey())+'，可返回总览查看。尚未提交计算。')
        }})
    }catch(e){notify(e.message)}
  }
