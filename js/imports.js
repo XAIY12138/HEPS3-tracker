@@ -1,13 +1,13 @@
-import {escapeHTML as h,parseCSV,durationHours,validateData} from './model.js?v=10'
-import {isPure,rowSites,systemKey,systemLabel} from './systems.js?v=10'
-import {newTask} from './tasks.js?v=10'
-import {$,chemistry} from './views.js?v=10'
-import {icon} from './icons.js?v=10'
-import {prefixId,readOptimization,checkComposition} from './outputs.js?v=10'
-import {makeDosPlot,readDos} from './dos.js?v=10'
-import {dosSvg} from './gaps.js?v=10'
-import {absoluteMoment} from './magnetism.js?v=10'
-import {renderMoments} from './moments.js?v=10'
+import {escapeHTML as h,parseCSV,durationHours,validateData} from './model.js?v=11'
+import {isPure,rowSites,systemKey,systemLabel} from './systems.js?v=11'
+import {newTask} from './tasks.js?v=11'
+import {$,chemistry} from './views.js?v=11'
+import {icon} from './icons.js?v=11'
+import {prefixId,readOptimization,checkComposition} from './outputs.js?v=11'
+import {makeDosPlot,readDos} from './dos.js?v=11'
+import {dosSvg} from './gaps.js?v=11'
+import {absoluteMoment} from './magnetism.js?v=11'
+import {renderMoments} from './moments.js?v=11'
 
 // Preserve the first filename field as text. The later fields describe the structure.
 const vaspId=name=>/\.vasp$/i.test(name)&&name.slice(0,-5).match(/^(\d+(?:[.p]\d+)?)(?:_|$)/i)
@@ -242,7 +242,7 @@ export function applyBatchResults(config,data,changes){
  return result
 }
 
-const resultLabel=(key,v)=>{
+export const resultLabel=(key,v)=>{
  if(key==='durationSeconds')return durationHours(v)+' 小时'
  if(key==='magnetism')return '总磁矩 '+Number(v.total.toFixed(6))+' μB · ∑|mᵢ| '+Number(absoluteMoment(v).toFixed(6))+' μB'
  return key==='dos'?'总 DOS 图':v+' eV'

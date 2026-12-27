@@ -1,4 +1,4 @@
-import {validateData} from './model.js?v=10'
+import {validateData} from './model.js?v=11'
 
 export function boardRepo({hostname,search}){
  const requested=new URLSearchParams(search).get('board')

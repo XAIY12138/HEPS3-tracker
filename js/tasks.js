@@ -1,7 +1,7 @@
-import {validateData,activeClusters,clusterName,escapeHTML as h} from './model.js?v=10'
-import {$,options,chemistry} from './views.js?v=10'
-import {isPure,rowSites} from './systems.js?v=10'
-import {icon} from './icons.js?v=10'
+import {validateData,activeClusters,clusterName,escapeHTML as h} from './model.js?v=11'
+import {$,options,chemistry} from './views.js?v=11'
+import {isPure,rowSites} from './systems.js?v=11'
+import {icon} from './icons.js?v=11'
 
 const labels={status:'状态',owner:'负责人',cluster:'集群',jobId:'作业号',path:'计算目录',resultPath:'结果位置',submittedAt:'提交时间',startedAt:'开始时间',endedAt:'结束时间',durationSeconds:'计算时间',cores:'核数',nodes:'节点数',gapEv:'带隙',dos:'总 DOS',magneticMoment:'磁矩情况（磁序）',magnetism:'磁矩分析',energyHa:'总能量',notes:'备注'}
 export function newTask(config,rows,{id,counts,owner='',cluster='',path=''}){
@@ -15,6 +15,23 @@ export function newTask(config,rows,{id,counts,owner='',cluster='',path=''}){
  const row={id,counts,stages}
  validateData(config,{version:1,compositions:[row]})
  return row
+}
+
+export const statusChoices=[['todo','未开始'],['claimed','已认领'],['queued','排队中'],['running','运行中'],['done','已完成'],['rerun','需重新计算']]
+export function changeStatus({config,data},id,key,status,actor){
+ const row=data.compositions.find(r=>r.id===id)
+ const previous=row?.stages[key]
+ if(!previous||!config.stages.some(s=>s.key===key)||!config.statuses.some(s=>s.key===status)||!statusChoices.some(([k])=>k===status))
+   throw Error('当前记录或状态不可用，请刷新后重试。')
+ if(previous.status===status)return data
+ const stage={...previous,status}
+ if(status==='claimed'&&!stage.owner){
+   if(!actor)throw Error('请先在右上角设置署名，再认领任务。')
+   stage.owner=actor
+ }
+ if(status==='todo'&&previous.status==='claimed'&&previous.owner===actor)stage.owner=''
+ const changed={...row,stages:{...row.stages,[key]:stage}}
+ return {...data,compositions:data.compositions.map(r=>r===row?changed:r)}
 }
 
 // 只记字段名和状态变化。路径、作业号和备注原文不进入历史或提交消息。
@@ -31,8 +48,8 @@ export function audit(config,base,next,actor,at=new Date().toISOString()){
      if(!diff.length)continue
      if(diff.includes('owner')&&before.owner&&before.owner!==actor)
        throw Error(label+' 已由 '+before.owner+' 负责，请本人释放或转交。')
-     if(diff.includes('status')&&after.status==='claimed'&&(before.owner||before.status!=='todo'))
-       throw Error('只能认领尚未分配且未开始的阶段。')
+     if(prev&&diff.includes('status')&&after.status==='claimed'&&!before.owner&&after.owner!==actor)
+       throw Error('认领时请使用自己的署名。')
      const names=diff.map(k=>k==='status'?config.statuses.find(x=>x.key===after.status)?.label:labels[k])
      changes.push(label+' · '+names.join('、'))
      stages[key]={...after,updatedBy:actor,updatedAt:at}

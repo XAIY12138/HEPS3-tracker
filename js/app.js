@@ -1,17 +1,18 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=10'
-import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=10'
-import {registerInputs} from './register.js?v=10'
-import {demo} from './demo.js?v=10'
-import {directoryBadge,watchDirectoryInbox,directoryDialog,verifySync} from './relay-sync.js?v=10'
-import {icon} from './icons.js?v=10'
-import {GitHubStore} from './github.js?v=10'
-import {editRow} from './editor.js?v=10'
-import {importCompositions,importResults} from './imports.js?v=10'
-import {importGaps} from './gaps.js?v=10'
-import {audit,addTask,locations} from './tasks.js?v=10'
-import {boardRepo,boardStore} from './board.js?v=10'
-import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=10'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=11'
+import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=11'
+import {restartSync} from './restart-sync.js?v=11'
+import {registerInputs} from './register.js?v=11'
+import {demo} from './demo.js?v=11'
+import {directoryBadge,watchDirectoryInbox,directoryDialog,verifySync} from './relay-sync.js?v=11'
+import {icon} from './icons.js?v=11'
+import {GitHubStore} from './github.js?v=11'
+import {editRow} from './editor.js?v=11'
+import {importCompositions,importResults} from './imports.js?v=11'
+import {importGaps} from './gaps.js?v=11'
+import {audit,addTask,locations,changeStatus,statusChoices} from './tasks.js?v=11'
+import {boardRepo,boardStore} from './board.js?v=11'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=11'
 
 let snapshot,state,axis,metric,store,mode,filtered=[],f,timer,saving=false
 const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
@@ -23,7 +24,8 @@ const archived=()=>!!state.data.system?.archived
 const locked=()=>archived()||!!store?.legacy
 let actor='',nickname='',writable=false,checkedAt=0,checking=null,pending=null,publicRepo=''
 const dialog=$('#dialog')
-watchDirectoryInbox()
+const workshopInbox=restartSync({modal,report,notify,refresh:directoryBadge})
+watchDirectoryInbox(notify)
 const localKey=document.querySelector('meta[name=local-session]')?.content
 function localStore(key=''){
  let systems=[]
@@ -174,7 +176,7 @@ function render(){
  $('#intro').innerHTML=`<div><div class="hero-title"><h1>计算总览</h1><span class="tag">${mode==='demo'?'虚构演示 · 只读':mode==='board'?'公开进度 · 只读':mode==='local'?'仅本机':writable?'共享任务':'私有库 · 只读'}</span></div>
  <p class="muted">${isPure(c)?'单金属 MPS₃ · 各结构按实际位点数记录':c.elements.join(' · ')+'<span> / </span>'+c.metalSites+' 个金属位点'}<span> / </span>${c.stages.length} 个阶段</p></div>
  <div class="action-stack"><div class="actions">
- <button id="directorySync" class="btn" title="从同一浏览器的工作站暂存中同步计算目录">${icon('refresh')}同步数据<span class="tag" id="directoryCount" hidden></span></button>
+ <button id="directorySync" class="btn" title="同步工作站目录、优化耗时、磁矩、带隙与总 DOS">${icon('refresh')}同步数据<span class="tag" id="directoryCount" hidden></span></button>
  <button id="batchResults" class="btn" title="混合拖入 .out 与 .dos，按编号批量录入结果">${icon('import')}批量录入</button>
  <button id="gaps" class="btn" title="拖入 CP2K curve.dos，预览总态密度曲线">${icon('curve')}带隙与总 DOS</button>
  <button id="export" class="btn">${icon('export')}导出 CSV</button>
@@ -287,7 +289,7 @@ document.addEventListener('change',async e=>{
 function visitRow(el){openRow(el.dataset.id,el.dataset.stage)}
 // The preview runs without access to GitHub, the parent DOM or credentials.
 function showWorkshop(){
- if(!$('#workshop').hidden&&!frame.hasAttribute('src'))frame.src='./workshop.html?v=8'
+ if(!$('#workshop').hidden&&!frame.hasAttribute('src'))frame.src='./workshop.html?v=11'
 }
 function connectWorkshop(event){
  if(event.target!==frame)return
@@ -295,7 +297,12 @@ function connectWorkshop(event){
  port?.close()
  const link=new MessageChannel()
  port=link.port1
+ workshopInbox.attach(port)
  port.onmessage=({data:msg})=>{
+   if(msg?.type==='heps3:ready'||msg?.type==='heps3:converted'){
+     void workshopInbox.message(link.port1,msg)
+     return
+   }
    if(msg?.type!=='heps3:register'||dialog.open||saving||$('#workshop').hidden)return
    if(switching||locked())return notify('当前体系不可登记。')
    if(!writable){source();return}
@@ -401,34 +408,53 @@ function openRow(id,stage,output){
   await commit(next,msg,name)
  }})
 }
-// 快捷菜单和详情编辑共用保存、防重复提交和轮询保护。
-$('#rows').addEventListener('contextmenu',e=>{
- const cell=e.target.closest('td[data-id][data-stage]')
- if(!cell||!writable||saving||dialog.open)return
- const {id,stage:key}=cell.dataset
- const {data,config}=state
- const row=data.compositions.find(r=>r.id===id)
- if(row?.stages[key]?.status!=='claimed')return
- e.preventDefault()
+// 复用详情的提交、并发合并和防重逻辑。按钮只修改当前阶段。
+function statusMenu(e){
+ const pill=e.target.closest('.pill[data-id][data-stage]')
+ if(!pill||!writable||locked()||switching||saving||dialog.open)return
+ const {id,stage:key}=pill.dataset
+ const base=state,client=store,{data,config}=base
  const stage=config.stages.find(s=>s.key===key)
- const pill=cell.querySelector('.pill')
- const rect=pill.getBoundingClientRect()
- const pointer=e.clientX||e.clientY
+ const current=data.compositions.find(r=>r.id===id)?.stages[key]
+ if(!current||!stage)return
+ e.preventDefault()
+ const rect=pill.getBoundingClientRect(),pointer=e.clientX||e.clientY
  const x=pointer?e.clientX:rect.left,y=pointer?e.clientY:rect.bottom
  pill.focus({preventScroll:true})
- modal({title:id+' · '+stage.label,style:'quick-done',html:'',confirm:'标记为已完成',onConfirm:async()=>{
-   const draft=structuredClone(row)
-   draft.stages[key].status='done'
-   await commit({...data,compositions:data.compositions.map(r=>r===row?draft:r)},'update ['+id+'] '+key+' done')
+ let choice
+ const html=statusChoices.map(([value,label])=>{
+   const def=config.statuses.find(s=>s.key===value)
+   const selected=value===current.status
+   return '<button type="button" class="status-choice" data-choice="'+value+'" aria-pressed="'+selected+'" '+(def?'':'disabled')+'><i class="dot" style="--tone:'+h(def?.color||'#64748b')+'"></i>'+label+(selected?icon('check',16):'')+'</button>'
+ }).join('')
+ modal({title:id+' · '+stage.label,style:'quick-status',html,confirm:'保存状态',onConfirm:async()=>{
+   if(client!==store||base!==state||pending||switching)throw Error('数据已变化，请关闭菜单后重试。')
+   const next=changeStatus(base,id,key,choice,actor)
+   if(next===data){dialog.close();return}
+   const button=dialog.querySelector('[data-choice="'+choice+'"]')
+   button.setAttribute('aria-busy','true')
+   try{await commit(next,'update ['+id+'] '+key+' '+choice)}
+   finally{button.removeAttribute('aria-busy')}
  }})
- $('#confirm').insertAdjacentHTML('afterbegin',icon('check',16))
+ const options=[...dialog.querySelectorAll('.status-choice:enabled')]
+ options.forEach((button,index)=>{
+   button.onclick=()=>{if(!saving){choice=button.dataset.choice;$('#confirm').click()}}
+   button.onkeydown=event=>{
+     const to={ArrowUp:index-1,ArrowDown:index+1,Home:0,End:options.length-1}[event.key]
+     if(to==null)return
+     event.preventDefault()
+     options[(to+options.length)%options.length].focus()
+   }
+ })
  dialog.style.setProperty('--menu-x',x+'px')
  dialog.style.setProperty('--menu-y',y+'px')
  dialog.classList.toggle('above',y>innerHeight/2)
- $('#confirm').focus({preventScroll:true})
-})
+ ;(options.find(b=>b.dataset.choice===current.status)||options[0])?.focus({preventScroll:true})
+}
+$('#rows').addEventListener('contextmenu',statusMenu)
+$('#rows').addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))statusMenu(e)})
 dialog.addEventListener('click',e=>{
- if(e.target!==dialog||saving||!dialog.classList.contains('quick-done'))return
+ if(e.target!==dialog||saving||!dialog.classList.contains('quick-status'))return
  const {left,right,top,bottom}=dialog.getBoundingClientRect()
  if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)dialog.close()
 })
@@ -476,7 +502,7 @@ async function openDirectorySync(){
      save:async(next,changed,selected)=>{
        if(!valid(true))throw Error('任务已变化，请重新打开同步数据。')
        if(changed){
-         await commit(next,'sync '+changed+' calculation directories',actor,
+         await commit(next,'sync '+changed+' calculation records',actor,
            data=>verifySync({config:original.config,data},selected))
        }else{
          const latest=await client.load()
@@ -589,7 +615,7 @@ function activeLink(){
  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===(location.hash||'#top')))
 }
 window.addEventListener('hashchange',activeLink);activeLink()
-window.addEventListener('pagehide',()=>{if(shared()){dialog.close();setSource('demo',null,demo())}})
+window.addEventListener('pagehide',event=>{if(!event.persisted&&shared()){dialog.close();setSource('demo',null,demo())}})
 async function loadBoard(){
  const client=boardStore(publicRepo)
  try{

@@ -19,7 +19,7 @@ function bytes(raw){
   return Uint8Array.from(decoded,c=>c.charCodeAt(0))
 }
 const parse=raw=>JSON.parse(dec.decode(bytes(raw)))
-function validate(row){
+export function validateDirectory(row){
   exact(row,['v','account','id','stage','node','path','at','nonce'])
   const {account,id,stage,node,path,at,nonce}=row
   check(row.v===1&&typeof account==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(account))
@@ -51,7 +51,7 @@ async function verify(packet,maxAge){
     const pub=await crypto.subtle.importKey('spki',spki,{name:'ECDSA',namedCurve:'P-256'},false,['verify'])
     check(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},pub,sig,enc.encode(body)))
     const row=parse(body)
-    validate(row)
+    validateDirectory(row)
     const now=Date.now()
     check(row.at<=now+clockSkew&&row.at>=now-maxAge,expired)
     const fingerprint=new Uint8Array(await crypto.subtle.digest('SHA-256',spki))

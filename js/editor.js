@@ -1,11 +1,11 @@
 
-import {escapeHTML as h,nextStage,formatDuration,durationHours,activeClusters} from './model.js?v=10'
-import {stageGap} from './gaps.js?v=10'
-import {rowSites} from './systems.js?v=10'
-import {renderMoments} from './moments.js?v=10'
-import {stageTiming} from './timings.js?v=10'
-import {icon} from './icons.js?v=10'
-import {$,chemistry,fractions,options} from './views.js?v=10'
+import {escapeHTML as h,nextStage,formatDuration,durationHours,activeClusters} from './model.js?v=11'
+import {stageGap} from './gaps.js?v=11'
+import {rowSites} from './systems.js?v=11'
+import {renderMoments} from './moments.js?v=11'
+import {stageTiming} from './timings.js?v=11'
+import {icon} from './icons.js?v=11'
+import {$,chemistry,fractions,options} from './views.js?v=11'
 
 export function editRow({config:c,row,stage,output,store,modal,report,save,mode,actor,edit}){
  if(mode==='board'){
@@ -65,7 +65,7 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
    }
    else s[name]=name==='owner'?el.value.trim():el.value
   }
-  if(s.status==='claimed'&&!s.owner)throw Error('请填写负责人，或将状态改为未开始以释放认领。')
+  if(s.status==='claimed'&&!s.owner)throw Error('请填写负责人，或回到总览右键选择“未开始”释放认领。')
   draft.stages[key]=s
  }
  function draw(){
@@ -77,16 +77,13 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
   $('.tabs').innerHTML=c.stages.map(x=>`<button class="${x.key===key?'current':''}" data-tab="${x.key}"><i class="dot" style="--tone:${c.statuses.find(z=>z.key===draft.stages[x.key].status).color||'#64748b'}"></i>${h(x.label)}</button>`).join('')
   const disabled=edit?'':'disabled'
   const original=row.stages[key]
-  const allowClaim=c.statuses.some(x=>x.key==='claimed')&&original.status==='todo'&&!original.owner
-  const mayRelease=original.status==='claimed'
   const clusters=activeClusters(c)
   const select=(name,label,pairs)=>`<label class="field">${label}<select data-field="${name}" ${disabled}>${options(pairs,s[name]||'')}</select></label>`
   fields().innerHTML=`<div class="formgrid">
   ${stageInfo.description?'<p class="muted full">'+h(stageInfo.description)+'</p>':''}
   <div class="full assign"><div class="row-between"><label for="owner">阶段负责人</label><small>${h(s.updatedBy)} ${when(s.updatedAt)}</small></div>
   <div class="flex"><input id="owner" data-field="owner" value="${h(s.owner)}" maxlength="40" autocomplete="off" placeholder="未分配" ${disabled}>
-  ${edit&&(allowClaim||mayRelease)?'<button class="btn" id="claim"></button>':''}</div><p class="hint" id="ownerHelp"></p></div>
-  ${select('status','计算状态 · 手动确认',c.statuses.filter(x=>x.key!=='claimed'||allowClaim||mayRelease).map(x=>[x.key,x.label]))}
+  </div><p class="hint" id="ownerHelp"></p></div>
   ${select('cluster','计算集群',[['','待指定'],...clusters.map(k=>[k.id,k.short||k.name])])}
   <div class="full field"><div class="row-between"><label for="calcPath">计算目录</label>
    <button type="button" class="link" id="showPath" aria-controls="calcPath"></button></div>
@@ -125,27 +122,13 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
   if(!isDos)moments(s.magnetism)
   if(isDos||s.dos)stageGap($('#stageGap'),row.id,stageInfo,get('gapEv'),row,c,s,edit&&isDos)
   if(!edit)return
-  const owner=get('owner'),status=get('status'),claim=$('#claim')
+  const owner=get('owner')
   function assignment(){
-    const locked=!!original.owner&&original.owner!==name()
-    owner.readOnly=locked
-    $('#ownerHelp').textContent=locked?'已有人负责。请由原负责人释放或转交。':'填写同伴的账号可分配或转交。点击“保存记录”后生效。'
-    if(!claim)return
-    const release=status.value==='claimed'
-    claim.textContent=release?'释放认领':'我来认领'
-    claim.hidden=!release&&(!allowClaim||status.value!=='todo'||!!owner.value.trim())
-    claim.disabled=locked
-    claim.onclick=()=>{
-      if(!release&&!name()){report('请先填写你的署名。');$('#editorActor')?.focus();return}
-      owner.value=release?'':name();status.value=release?'todo':'claimed'
-      report('');assignment()
-    }
+    owner.readOnly=!!original.owner&&original.owner!==name()
+    $('#ownerHelp').textContent=owner.readOnly?'已有人负责。请由原负责人释放或转交。':'填写同伴账号可分配或转交。更改状态请在计算总览右键点击状态框。'
   }
   if(local)$('#editorActor').oninput=assignment
   assignment()
-  fields().oninput=e=>{
-    if(['owner','status'].includes(e.target.dataset.field))assignment()
-  }
   if(isDos)return
   const readOutput=stageTiming($('#stageTiming'),row.id,stageInfo,get('durationHours'),row,c,table=>{
     if(current!==token)return
