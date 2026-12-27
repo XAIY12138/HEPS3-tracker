@@ -152,7 +152,17 @@ dialog.quick-done::backdrop{background:transparent;backdrop-filter:none}
 #importList .warn,.dos-output .warn{color:var(--neg)}
 #importList .row-between p,.dos-output p{min-width:0;overflow-wrap:anywhere}
 .dos-output{margin-top:14px;border:1px solid var(--edge);border-radius:12px;padding:12px 16px 16px;font-size:13px}
-.dos-legend{color:var(--accent);margin:9px 0 4px}
+.dos-legend{color:var(--accent);margin:6px 0;flex-wrap:wrap}
+.dos-figure svg{display:block;width:100%;height:auto;margin:10px 0;background:white;color-scheme:light}
+.dos-settings,.dos-settings label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dos-settings{justify-content:space-between;color:var(--muted)}
+.dos-settings input{width:105px;font:13px var(--mono);color:var(--ink);padding:5px 7px;border-radius:6px;background:var(--paper);border:1px solid var(--edge)}
+.dos-inspect{margin:12px 0;color:var(--accent)}
+.dos-inspect summary{cursor:pointer;font-weight:550}
+.dos-output :is(.dos-note,.warn):empty{display:none}
+.dos-output .apply-gap{flex-shrink:0}
+.dos-output .row-between.pad-top{flex-wrap:wrap}
+.dos-output .dos-controls{margin-top:10px}
 .dos-plot{display:block;width:100%;color:var(--accent);margin:8px 0;background:var(--wash);border-radius:9px;font-size:12px}
 .dos-plot .guides path{stroke:var(--edge);stroke-dasharray:4 4}
 .dos-plot text{fill:var(--muted)}
