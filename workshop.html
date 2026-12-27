@@ -152,12 +152,9 @@ header{top:16px}.stage{padding:76px 13px 69px}.tiny,.small{padding:6px 9px 8px;f
 .choices button[aria-pressed=true]{color:#fffdf2;background:var(--ink)}
 .choices button:before{content:"";width:7px;height:7px;background:var(--line)}
 .choices button[aria-pressed=true]:before{background:#61dfc3}
-.setup select{min-height:35px;padding:4px 7px;font:700 14px Consolas,monospace;color:var(--ink);border-radius:4px;border:2px solid var(--ink);background:var(--cream);cursor:pointer}
-.setup select:focus-visible{outline:3px solid #2465b7;outline-offset:3px}
 @media(max-width:560px){
  .setup{gap:7px;margin-bottom:11px;font-size:13px}
  .choices button{font-size:13px;padding:4px 9px;gap:5px}
- .setup select{font-size:13px;flex-grow:1;max-width:100%}
 }
 @media(max-width:365px){.choices button{padding:4px 6px}.choices button:before{display:none}}
 </style>
@@ -189,12 +186,6 @@ header{top:16px}.stage{padding:76px 13px 69px}.tiny,.small{padding:6px 9px 8px;f
         </div>
       </div>
       <p id="seedInfo" class="tip" hidden></p>
-      <div class="setup" id="clusterPanel" role="group" aria-label="计算集群">
-        <span>计算集群</span>
-        <select aria-label="计算节点" id="station"><option value="">模板路径</option></select>
-        <span id="pathInfo" class="tip">可在路径设置中指定基组</span>
-
-      </div>
       <input type="file" id="files" class="hidden" multiple accept=".restart,.bak-1,.bak-2,.bak-3,.txt">
       <div id="drop">
         <div class="folder"><canvas width="64" height="48" id="folderIcon" aria-hidden="true"></canvas></div>
@@ -770,14 +761,28 @@ globalThis.HEPS3=Object.freeze({parseVasp,magneticSeed,moments,valence});
     t.hf = hf;
     return t;
   }
-  // 网页转换时不为 HFX 指定专用目录。只处理 HF/MEMORY 直属关键字，
-  // 保留 MAX_DISK_SPACE 及其余控制项，不修改用户文件。
-  function useWorkingDirectory(text) {
-    const t = templateData(text), edits = [];
-    for (const mem of children(t.hf,'MEMORY')) {
+  const uzh = {basis:'BASIS_MOLOPT_UZH',aux:'BASIS_ADMM_UZH',potential:'POTENTIAL_UZH'};
+  // 仅处理自选模板的 DFT 库文件。保留其他库、D3 参数和波函数引用。
+  function useWorkingDirectory(text,opt=false) {
+    const t = opt?cellTemplate(text):templateData(text), edits = [];
+    // 沿用 HSE 的工作目录策略，不改 MAX_DISK_SPACE 等控制项。
+    if (!opt) for (const mem of children(t.hf,'MEMORY')) {
       for (const r of rows(mem,'STORAGE_LOCATION')) edits.push([r.i,r.i+1,'']);
     }
-    return edits.length ? render(t.lines,edits) : text;
+    const seen = new Set();
+    for (const {i,key,vals} of t.dft.rows) {
+      if (key!=='BASIS_SET_FILE_NAME' && key!=='POTENTIAL_FILE_NAME') continue;
+      const file=basename(vals.join(' '));
+      if (key==='POTENTIAL_FILE_NAME' ? file!==uzh.potential : file!==uzh.basis && file!==uzh.aux) continue;
+      if (seen.has(file) || (opt && file===uzh.aux)) edits.push([i,i+1,'']);
+      seen.add(file);
+    }
+    const clean=edits.length?render(t.lines,edits):text;
+    const changes={};
+    for (const f of describePaths(clean,opt)) {
+      if (uzh[f.group] && (f.optional || basename(f.value)===uzh[f.group])) changes[f.name]=uzh[f.group];
+    }
+    return applyPaths(clean,changes,opt);
   }
   function cellTemplate(text) {
     const t=base(text),{glob,root,sub,dft}=t;
@@ -855,7 +860,7 @@ globalThis.HEPS3=Object.freeze({parseVasp,magneticSeed,moments,valence});
       add(auxiliary ? 'aux' : 'basis', b, r, pair && r === long[0] ? short[0] : null);
     }
     if (!current.basis) add('basis',b);
-    if (!current.aux) add('aux',b);
+    if (!t.opt && !current.aux) add('aux',b);
     for (const r of rows(t.dft,p)) add('potential',p,r);
     if (!current.potential) add('potential',p);
     if(t.pair)add('d3','PARAMETER_FILE_NAME',rows(t.pair,'PARAMETER_FILE_NAME')[0]);
@@ -863,7 +868,7 @@ globalThis.HEPS3=Object.freeze({parseVasp,magneticSeed,moments,valence});
   }
   function describePaths(text,opt=false) {
     return pathFields(opt?cellTemplate(text):templateData(text)).map(({name,group,label,key,value,row,extra})=>
-      ({name,group,label,key,value,optional:!row,duplicate:!!extra}));
+      ({name,group,label,key,value,optional:!row,duplicate:!!extra,portable:value===uzh[group]}));
   }
   function applyPaths(text, changes,opt=false) {
     const t = opt?cellTemplate(text):templateData(text), fields = pathFields(t), edits = [];
@@ -1098,7 +1103,7 @@ globalThis.HEPS3=Object.freeze({parseVasp,magneticSeed,moments,valence});
 'use strict';
 const DEFAULT={"name":"HEPS3_HSE_DOS.inp","text":"! Static HSE DOS. Optimized cell and coordinates are embedded below.\n&GLOBAL\n   PRINT_LEVEL low\n   PROJECT_NAME HEPS3\n   RUN_TYPE ENERGY\n &END GLOBAL\n &FORCE_EVAL\n   METHOD QS\n   &DFT\n     BASIS_SET_FILE_NAME BASIS_MOLOPT_UZH\n     BASIS_SET_FILE_NAME BASIS_ADMM_UZH\n     POTENTIAL_FILE_NAME POTENTIAL_UZH\n     WFN_RESTART_FILE_NAME HEPS3\n\n     UKS T\n     MULTIPLICITY 2\n     CHARGE 0\n     &SCF\n       MAX_SCF 2000\n       EPS_SCF  1.0000000000000001E-004\n       SCF_GUESS RESTART\n       &PRINT\n         &RESTART ON\n           BACKUP_COPIES 3\n           &EACH\n             QS_SCF 1\n           &END EACH\n         &END RESTART\n       &END PRINT\n       &OT T\n         MINIMIZER CG\n         PRECONDITIONER FULL_KINETIC\n       &END OT\n     &END SCF\n     &AUXILIARY_DENSITY_MATRIX_METHOD\n      ADMM_TYPE ADMMS\n      EXCH_CORRECTION_FUNC PBEX\n     &END AUXILIARY_DENSITY_MATRIX_METHOD\n     &QS\n       METHOD GPW\n     &END QS\n     &MGRID\n       NGRIDS 4\n       CUTOFF  600\n       REL_CUTOFF  50\n     &END MGRID\n     &XC\n       DENSITY_CUTOFF  1.0000000000000000E-010\n       GRADIENT_CUTOFF  1.0000000000000000E-010\n       TAU_CUTOFF  1.0000000000000000E-010\n       &XC_FUNCTIONAL\n         &XWPBE\n           SCALE_X  -0.25\n           SCALE_X0  1.0\n           OMEGA     0.11\n         &END XWPBE\n\n         &PBE\n           SCALE_X 0.0\n           SCALE_C 1.0\n         &END PBE\n\n       &END XC_FUNCTIONAL\n\n\n       &HF\n\n\n\n         FRACTION 0.25\n         TREAT_LSD_IN_CORE TRUE\n\n         &SCREENING\n           EPS_SCHWARZ 1.0E-10\n         &END SCREENING\n\n         &INTERACTION_POTENTIAL\n           POTENTIAL_TYPE SHORTRANGE\n           OMEGA 0.11\n         &END INTERACTION_POTENTIAL\n\n       &END HF\n     &END XC\n     &PRINT\n       &MULLIKEN ON\n       &END MULLIKEN\n       &DOS ON\n         FILENAME HEPS3\n\n         NLUMO 500\n         DELTA_E 0.0007\n\n         &CURVE\n           ENERGY_UNIT EV\n           ENERGY_ZERO HOCO\n\n           &BROADEN\n             TYPE GAUSSIAN\n             WIDTH [eV] 0.05\n           &END BROADEN\n         &END CURVE\n\n         &PDOS\n           COMPONENTS T\n         &END PDOS\n\n       &END DOS\n\n     &END PRINT\n   &END DFT\n   &SUBSYS\n     &CELL\n       A 1 0 0\n       B 0 1 0\n       C 0 0 1\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END CELL\n     &COORD\n     &END COORD\n     &KIND \"Mg\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q10\"\n       BASIS_SET AUX_FIT admm-dz-q10\n       ELEMENT \"Mg\"\n       POTENTIAL \"GTH-GGA-q10\"\n     &END KIND\n     &KIND \"Mn\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q15\"\n       BASIS_SET AUX_FIT admm-dz-q15\n       ELEMENT \"Mn\"\n       POTENTIAL \"GTH-GGA-q15\"\n     &END KIND\n     &KIND \"Fe\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q16\"\n       BASIS_SET AUX_FIT admm-dz-q16\n       ELEMENT \"Fe\"\n       POTENTIAL \"GTH-GGA-q16\"\n     &END KIND\n     &KIND \"Co\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q17\"\n       BASIS_SET AUX_FIT admm-dz-q17\n       ELEMENT \"Co\"\n       POTENTIAL \"GTH-GGA-q17\"\n     &END KIND\n     &KIND \"Ni\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q18\"\n       BASIS_SET AUX_FIT admm-dz-q18\n       ELEMENT \"Ni\"\n       POTENTIAL \"GTH-GGA-q18\"\n     &END KIND\n     &KIND \"P\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q5\"\n       BASIS_SET AUX_FIT admm-dz-q5\n       ELEMENT \"P\"\n       POTENTIAL \"GTH-GGA-q5\"\n     &END KIND\n     &KIND \"S\"\n       BASIS_SET \"DZVP-MOLOPT-GGA-GTH-q6\"\n       BASIS_SET AUX_FIT admm-dz-q6\n       ELEMENT \"S\"\n       POTENTIAL \"GTH-GGA-q6\"\n     &END KIND\n     &TOPOLOGY\n       NUMBER_OF_ATOMS 0\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END TOPOLOGY\n   &END SUBSYS\n &END FORCE_EVAL\n","public":true};
 const OPT={"name":"HEPS3_CELL_fixC_D3BJ_600Ry_ATOMIC.inp","text":"&GLOBAL\n   PRINT_LEVEL MEDIUM\n   PROJECT_NAME HEPS3\n   RUN_TYPE CELL_OPT\n &END GLOBAL\n &MOTION\n  &CELL_OPT\n    OPTIMIZER BFGS\n    MAX_ITER 500\n    EXTERNAL_PRESSURE [bar] 0.0\n    PRESSURE_TOLERANCE [bar] 100.0\n\n    ! A lies along X; B lies in XY. Freeze all three components of C.\n    CONSTRAINT Z    \n    KEEP_VOLUME F\n    KEEP_ANGLES F\n    KEEP_SYMMETRY F\n\n    MAX_DR 3.0e-3\n    MAX_FORCE 4.5e-4\n    RMS_DR 1.5e-3\n    RMS_FORCE 3.0e-4\n    &BFGS\n      TRUST_RADIUS [angstrom] 0.10\n      RESTART_HESSIAN F\n    &END BFGS\n  &END CELL_OPT\n  &PRINT\n    &TRAJECTORY\n      FORMAT EXTXYZ\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END TRAJECTORY\n    &CELL ON\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END CELL\n    &STRESS ON\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END STRESS\n    &RESTART ON\n      BACKUP_COPIES 3\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END RESTART\n  &END PRINT\n &END MOTION\n &FORCE_EVAL\n   METHOD QS\n   STRESS_TENSOR ANALYTICAL\n   &DFT\n     BASIS_SET_FILE_NAME BASIS_MOLOPT_UZH\n     POTENTIAL_FILE_NAME POTENTIAL_UZH\n\n     UKS T\n     MULTIPLICITY 2\n     CHARGE 0\n     PLUS_U_METHOD MULLIKEN\n     &SCF\n       MAX_SCF 700\n       EPS_SCF  1.0000000000000001E-005\n       SCF_GUESS ATOMIC\n       &OT T\n         MINIMIZER CG\n         PRECONDITIONER FULL_KINETIC\n       &END OT\n       &PRINT\n         &RESTART ON\n           BACKUP_COPIES 2\n           ADD_LAST NUMERIC\n           &EACH\n              CELL_OPT 1\n              QS_SCF 20\n           &END EACH\n         &END RESTART\n       &END PRINT\n     &END SCF\n     &POISSON\n       PERIODIC XYZ\n       POISSON_SOLVER PERIODIC\n     &END POISSON\n     &QS\n       METHOD GPW\n       EPS_DEFAULT 1.0E-10\n       EXTRAPOLATION USE_PREV_WF\n\n     &END QS\n     &MGRID\n       NGRIDS 4\n       CUTOFF  600\n       REL_CUTOFF  50\n     &END MGRID\n     &XC\n       &XC_FUNCTIONAL PBE\n       &END XC_FUNCTIONAL\n       &VDW_POTENTIAL\n         POTENTIAL_TYPE PAIR_POTENTIAL\n         &PAIR_POTENTIAL\n           TYPE DFTD3(BJ)\n           PARAMETER_FILE_NAME dftd3.dat\n           REFERENCE_FUNCTIONAL PBE\n         &END PAIR_POTENTIAL\n       &END VDW_POTENTIAL\n     &END XC\n     &PRINT\n       &MULLIKEN ON\n       &END MULLIKEN\n     &END PRINT\n   &END DFT\n   &SUBSYS\n     &CELL\n       A 1 0 0\n       B 0 1 0\n       C 0 0 1\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END CELL\n     &COORD\n     &END COORD\n     &KIND Mg\n       ELEMENT Mg\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q10\n       POTENTIAL GTH-GGA-q10\n     &END KIND\n     &KIND Mn\n       ELEMENT Mn\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q15\n       POTENTIAL GTH-GGA-q15\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 3.515910350\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Fe\n       ELEMENT Fe\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q16\n       POTENTIAL GTH-GGA-q16\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 4.217978245\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Co\n       ELEMENT Co\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q17\n       POTENTIAL GTH-GGA-q17\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 4.525427375\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Ni\n       ELEMENT Ni\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q18\n       POTENTIAL GTH-GGA-q18\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 5.353138315\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND P\n       ELEMENT P\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q5\n       POTENTIAL GTH-GGA-q5\n     &END KIND\n     &KIND S\n       ELEMENT S\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q6\n       POTENTIAL GTH-GGA-q6\n     &END KIND\n     &TOPOLOGY\n       NUMBER_OF_ATOMS 0\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END TOPOLOGY\n   &END SUBSYS\n &END FORCE_EVAL\n"};
-const SEED_OPT={"name":"HEPS3_CELL_OPT.inp","text":"&GLOBAL\n   PRINT_LEVEL MEDIUM\n   PROJECT_NAME HEPS3\n   RUN_TYPE CELL_OPT\n &END GLOBAL\n &MOTION\n  &CELL_OPT\n    OPTIMIZER BFGS\n    MAX_ITER 2000\n    EXTERNAL_PRESSURE [bar] 0.0\n    PRESSURE_TOLERANCE [bar] 100.0\n\n    ! A lies along X; B lies in XY. Freeze all three components of C.\n    CONSTRAINT Z    \n    KEEP_VOLUME F\n    KEEP_ANGLES F\n    KEEP_SYMMETRY F\n\n    MAX_DR 3.0e-3\n    MAX_FORCE 4.5e-4\n    RMS_DR 1.5e-3\n    RMS_FORCE 3.0e-4\n    &BFGS\n      TRUST_RADIUS [angstrom] 0.10\n      RESTART_HESSIAN F\n    &END BFGS\n  &END CELL_OPT\n  &PRINT\n    &TRAJECTORY\n      FORMAT EXTXYZ\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END TRAJECTORY\n    &CELL ON\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END CELL\n    &STRESS ON\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END STRESS\n    &RESTART ON\n      BACKUP_COPIES 3\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END RESTART\n  &END PRINT\n &END MOTION\n &FORCE_EVAL\n   METHOD QS\n   STRESS_TENSOR ANALYTICAL\n   &DFT\n     BASIS_SET_FILE_NAME BASIS_MOLOPT_UZH\n     BASIS_SET_FILE_NAME BASIS_ADMM_UZH\n     POTENTIAL_FILE_NAME POTENTIAL_UZH\n\n     UKS T\n     MULTIPLICITY 2\n     CHARGE 0\n     PLUS_U_METHOD MULLIKEN\n     &SCF\n       MAX_SCF 2000\n       EPS_SCF  1.0000000000000001E-005\n       SCF_GUESS ATOMIC\n       &OT T\n         MINIMIZER CG\n         PRECONDITIONER FULL_KINETIC\n       &END OT\n       &PRINT\n         &RESTART ON\n           BACKUP_COPIES 2\n           ADD_LAST NUMERIC\n           &EACH\n              CELL_OPT 1\n              QS_SCF 20\n           &END EACH\n         &END RESTART\n       &END PRINT\n     &END SCF\n     &POISSON\n       PERIODIC XYZ\n       POISSON_SOLVER PERIODIC\n     &END POISSON\n     &QS\n       METHOD GPW\n       EPS_DEFAULT 1.0E-10\n       EXTRAPOLATION USE_PREV_WF\n\n     &END QS\n     &MGRID\n       NGRIDS 4\n       CUTOFF  600\n       REL_CUTOFF  50\n     &END MGRID\n     &XC\n       &XC_FUNCTIONAL PBE\n       &END XC_FUNCTIONAL\n       &VDW_POTENTIAL\n         POTENTIAL_TYPE PAIR_POTENTIAL\n         &PAIR_POTENTIAL\n           TYPE DFTD3(BJ)\n           PARAMETER_FILE_NAME dftd3.dat\n           REFERENCE_FUNCTIONAL PBE\n         &END PAIR_POTENTIAL\n       &END VDW_POTENTIAL\n     &END XC\n     &PRINT\n       &MULLIKEN ON\n       &END MULLIKEN\n     &END PRINT\n   &END DFT\n   &SUBSYS\n     &CELL\n       A 1 0 0\n       B 0 1 0\n       C 0 0 1\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END CELL\n     &COORD\n     &END COORD\n     &KIND Mg\n       ELEMENT Mg\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q10\n       POTENTIAL GTH-GGA-q10\n     &END KIND\n     &KIND Mn\n       ELEMENT Mn\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q15\n       POTENTIAL GTH-GGA-q15\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 3.515910350\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Fe\n       ELEMENT Fe\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q16\n       POTENTIAL GTH-GGA-q16\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 4.217978245\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Co\n       ELEMENT Co\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q17\n       POTENTIAL GTH-GGA-q17\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 4.525427375\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Ni\n       ELEMENT Ni\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q18\n       POTENTIAL GTH-GGA-q18\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 5.353138315\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND P\n       ELEMENT P\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q5\n       POTENTIAL GTH-GGA-q5\n     &END KIND\n     &KIND S\n       ELEMENT S\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q6\n       POTENTIAL GTH-GGA-q6\n     &END KIND\n     &TOPOLOGY\n       NUMBER_OF_ATOMS 0\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END TOPOLOGY\n   &END SUBSYS\n &END FORCE_EVAL\n","public":true};
+const SEED_OPT={"name":"HEPS3_CELL_OPT.inp","text":"&GLOBAL\n   PRINT_LEVEL MEDIUM\n   PROJECT_NAME HEPS3\n   RUN_TYPE CELL_OPT\n &END GLOBAL\n &MOTION\n  &CELL_OPT\n    OPTIMIZER BFGS\n    MAX_ITER 2000\n    EXTERNAL_PRESSURE [bar] 0.0\n    PRESSURE_TOLERANCE [bar] 100.0\n\n    ! A lies along X; B lies in XY. Freeze all three components of C.\n    CONSTRAINT Z    \n    KEEP_VOLUME F\n    KEEP_ANGLES F\n    KEEP_SYMMETRY F\n\n    MAX_DR 3.0e-3\n    MAX_FORCE 4.5e-4\n    RMS_DR 1.5e-3\n    RMS_FORCE 3.0e-4\n    &BFGS\n      TRUST_RADIUS [angstrom] 0.10\n      RESTART_HESSIAN F\n    &END BFGS\n  &END CELL_OPT\n  &PRINT\n    &TRAJECTORY\n      FORMAT EXTXYZ\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END TRAJECTORY\n    &CELL ON\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END CELL\n    &STRESS ON\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END STRESS\n    &RESTART ON\n      BACKUP_COPIES 3\n      ADD_LAST NUMERIC\n      &EACH\n        CELL_OPT 1\n      &END EACH\n    &END RESTART\n  &END PRINT\n &END MOTION\n &FORCE_EVAL\n   METHOD QS\n   STRESS_TENSOR ANALYTICAL\n   &DFT\n     BASIS_SET_FILE_NAME BASIS_MOLOPT_UZH\n     POTENTIAL_FILE_NAME POTENTIAL_UZH\n\n     UKS T\n     MULTIPLICITY 2\n     CHARGE 0\n     PLUS_U_METHOD MULLIKEN\n     &SCF\n       MAX_SCF 2000\n       EPS_SCF  1.0000000000000001E-005\n       SCF_GUESS ATOMIC\n       &OT T\n         MINIMIZER CG\n         PRECONDITIONER FULL_KINETIC\n       &END OT\n       &PRINT\n         &RESTART ON\n           BACKUP_COPIES 2\n           ADD_LAST NUMERIC\n           &EACH\n              CELL_OPT 1\n              QS_SCF 20\n           &END EACH\n         &END RESTART\n       &END PRINT\n     &END SCF\n     &POISSON\n       PERIODIC XYZ\n       POISSON_SOLVER PERIODIC\n     &END POISSON\n     &QS\n       METHOD GPW\n       EPS_DEFAULT 1.0E-10\n       EXTRAPOLATION USE_PREV_WF\n\n     &END QS\n     &MGRID\n       NGRIDS 4\n       CUTOFF  600\n       REL_CUTOFF  50\n     &END MGRID\n     &XC\n       &XC_FUNCTIONAL PBE\n       &END XC_FUNCTIONAL\n       &VDW_POTENTIAL\n         POTENTIAL_TYPE PAIR_POTENTIAL\n         &PAIR_POTENTIAL\n           TYPE DFTD3(BJ)\n           PARAMETER_FILE_NAME dftd3.dat\n           REFERENCE_FUNCTIONAL PBE\n         &END PAIR_POTENTIAL\n       &END VDW_POTENTIAL\n     &END XC\n     &PRINT\n       &MULLIKEN ON\n       &END MULLIKEN\n     &END PRINT\n   &END DFT\n   &SUBSYS\n     &CELL\n       A 1 0 0\n       B 0 1 0\n       C 0 0 1\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END CELL\n     &COORD\n     &END COORD\n     &KIND Mg\n       ELEMENT Mg\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q10\n       POTENTIAL GTH-GGA-q10\n     &END KIND\n     &KIND Mn\n       ELEMENT Mn\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q15\n       POTENTIAL GTH-GGA-q15\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 3.515910350\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Fe\n       ELEMENT Fe\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q16\n       POTENTIAL GTH-GGA-q16\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 4.217978245\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Co\n       ELEMENT Co\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q17\n       POTENTIAL GTH-GGA-q17\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 4.525427375\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND Ni\n       ELEMENT Ni\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q18\n       POTENTIAL GTH-GGA-q18\n       &DFT_PLUS_U T\n         L 2\n         U_MINUS_J [eV] 5.353138315\n       &END DFT_PLUS_U\n     &END KIND\n     &KIND P\n       ELEMENT P\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q5\n       POTENTIAL GTH-GGA-q5\n     &END KIND\n     &KIND S\n       ELEMENT S\n       BASIS_SET DZVP-MOLOPT-GGA-GTH-q6\n       POTENTIAL GTH-GGA-q6\n     &END KIND\n     &TOPOLOGY\n       NUMBER_OF_ATOMS 0\n       MULTIPLE_UNIT_CELL 1 1 1\n     &END TOPOLOGY\n   &END SUBSYS\n &END FORCE_EVAL\n","public":true};
 const $=id=>document.getElementById(id);
 const {convert,optimize,inspectTemplate,describePaths,applyPaths,useWorkingDirectory}=globalThis.CP2KConverter;
 const icons={
@@ -1132,46 +1137,17 @@ function button(text,cls,action,icon){
  el.onclick=action;return el;
 }
 // HEPS₃ integration, adapted with permission from KerwinHalf's 晶格工坊.
-let seeded=false,cluster='',stations=[],channel;
-
-
-const stageState=(template,opt)=>({cluster:'',template,meta:inspectTemplate(template.text,opt),queue:[],activeText:template.text,pathOverrides:{}});
+let seeded=false,channel;
+const cluster=''; // 转换不绑定节点。登记时再选择，留空时保留已有节点。
+const stageState=(template,opt)=>({template,meta:inspectTemplate(template.text,opt),queue:[],activeText:template.text,pathOverrides:{}});
 const stages=[stageState(DEFAULT,false),stageState(OPT,true)];
 let opt=true,toastTimer,busy=false;
 let {template,meta,queue,activeText,pathOverrides}=stages[1];
 const builtin=()=>opt?(seeded?SEED_OPT:OPT):DEFAULT;
-const hostName=()=>stations.find(s=>s.id===cluster)?.name||'模板路径';
-const basisEdited=()=>Object.keys(pathOverrides).some(k=>/^(basis|aux)/.test(k));
-function presetText(host=cluster,base=template){
- const dir=stations.find(s=>s.id===host)?.dir;
- if(!dir)return base.text;
- const fields=describePaths(base.text,opt).filter(f=>['basis','aux'].includes(f.group)&&!f.optional);
- const names={basis:'BASIS_MOLOPT_UZH',aux:'BASIS_ADMM_UZH'};
- if(!fields.length||fields.some(f=>f.value.split(/[/\\]/).pop()!==names[f.group]))
-   throw Error('自选模板的基组库与 UZH 预设不同，请在路径设置中手动指定。');
- return applyPaths(base.text,Object.fromEntries(fields.map(f=>[f.name,dir+names[f.group]])),opt);
-}
-function selectHost(host){
- if(busy)return;
- try{
-   const changes=Object.fromEntries(Object.entries(pathOverrides).filter(([key])=>!/^(basis|aux)/.test(key)));
-   const next=applyPaths(presetText(host),changes,opt);
-   const checked=inspectTemplate(next,opt);
-   cluster=host;activeText=next;meta=checked;pathOverrides=changes;
-   spinPaths.clear();
-   queue.forEach(update);render();
- }catch(e){$('station').value=cluster;note(e.message)}
-}
-$('station').onchange=()=>selectHost($('station').value);
+const libraryLabel=()=>meta.paths.some(p=>/[/\\]/.test(p))?'自选路径':'相对路径';
 window.addEventListener('message',event=>{
  if(event.source!==parent||event.origin!==location.origin||event.data?.type!=='heps3:link'||!event.ports[0])return;
  channel?.close();channel=event.ports[0];
- channel.onmessage=({data})=>{
-   if(data.type!=='heps3:stations')return;
-   stations=data.stations;
-   $('station').replaceChildren(new Option('模板路径',''),...stations.map(s=>new Option(s.name,s.id)));
-   render();
- };
 });
 function registration(file){
  const r=file.result.report;
@@ -1199,7 +1175,7 @@ function selectSpin(next){
    spinPaths.set(template,pathOverrides);
    template=next?SEED_OPT:OPT;
    pathOverrides=spinPaths.get(template)||{};
-   activeText=applyPaths(presetText(),pathOverrides,true);
+   activeText=applyPaths(template.text,pathOverrides,true);
    meta=inspectTemplate(activeText,true);
  }
  seeded=next;
@@ -1209,9 +1185,9 @@ $('spinDefault').onclick=()=>selectSpin(false);
 $('spinSeed').onclick=()=>selectSpin(true);
 function switchMode(next){
  if(opt===next)return;
- stages[+opt]={cluster,template,meta,queue,activeText,pathOverrides};
+ stages[+opt]={template,meta,queue,activeText,pathOverrides};
  opt=next;
- ({cluster,template,meta,queue,activeText,pathOverrides}=stages[+opt]);
+ ({template,meta,queue,activeText,pathOverrides}=stages[+opt]);
  render();
 }
 $('modeOpt').onclick=()=>{if(!busy)switchMode(true)};
@@ -1321,7 +1297,7 @@ function preview(file){
   ['KIND 数量',Object.entries(r.kind_counts).map(([k,n])=>k+' × '+n).join('，')],
   ...r.vectors.map((v,i)=>['ABC'[i]+' (Å)',v.join('  ')])
  ]:[
-  ['基组路径',basisEdited()?'自定义路径':hostName()],
+  ['基组与赝势',meta.paths.join(' · ')],
   ['原子数',r.atom_count+''],['项目名',r.project],['DOS 前缀',r.dos_name],['WFN',r.wavefunction],
   ['自旋和电荷','UKS '+(r.uks?'T':'F')+' · CHARGE '+r.charge+' · MULTIPLICITY '+r.multiplicity],
   ['KIND 数量',Object.entries(r.kind_counts).map(([k,n])=>k+' × '+n).join('，')],
@@ -1336,9 +1312,15 @@ function preview(file){
 }
 function showPaths(){
  pop('路径设置');
- const original=presetText(),fields=describePaths(original,opt),inputs=new Map();
- const intro=node('p','pathIntro','请填写计算主机上的文件名或完整路径。使用短文件名时，请确认 CP2K 能找到对应的库。');
- body.append(intro);
+ const original=template.text,all=describePaths(original,opt),inputs=new Map();
+ const fixed=all.filter(f=>f.portable),fields=all.filter(f=>!f.portable);
+ if(fixed.length){
+  body.append(node('p','pathIntro','以下文件只写文件名，请确保 CP2K 能找到它们。'));
+  const list=node('ul','mono');
+  for(const f of fixed)list.append(node('li','',f.value));
+  body.append(list);
+ }
+ if(!fields.length){actions(button('关闭','small',()=>modal.close()));return}
  const details=node('details','bulkPath');
  details.append(node('summary','','库文件在同一目录？一键填入'));
  const root=node('input');
@@ -1361,7 +1343,7 @@ function showPaths(){
   }
   details.open=false;error.textContent='';
  }));
- details.append(row,fillError);body.append(details);
+ details.append(row,fillError);if(fields.length>1)body.append(details);
  for(const f of fields){
   const input=field(f.label,f.optional?'可选，留空沿用模板':f.value,pathOverrides[f.name]??f.value);
   input.name=f.name;input.dataset.group=f.group;input.required=!f.optional;
@@ -1416,7 +1398,7 @@ function showTemplate(){
  for(const path of meta.paths)ul.append(node('li','',path));
  if(!meta.paths.length)ul.append(node('li','','未找到显式路径'));
  body.append(ul,button('修改路径','link',showPaths));
- addText('更换模板',(opt?'选择七种元素各一个 KIND、固定 C 的 PBE+U 结构优化 .inp。':'选择完整的 HSE DOS 单点 .inp。')+'将沿用新模板的步数和路径重新转换当前列表，保留每份文件的输出设置。');
+ addText('更换模板',(opt?'选择七种元素各一个 KIND、固定 C 的 PBE+U 结构优化 .inp。':'选择完整的 HSE DOS 单点 .inp。')+'按新模板重新转换当前列表，UZH 库只写文件名，保留每份文件的输出设置。');
  const buttons=[button('选择 .inp 模板','small green',()=>$('template').click(),'swap')];
  if(template!==builtin())buttons.unshift(button('恢复内置','small',()=>changeTemplate(builtin())));
  actions(...buttons);
@@ -1429,16 +1411,16 @@ $('showHelp').onclick=()=>{
   addText('磁矩与多重度','默认沿用 ATOMIC 初猜，不指定逐位磁矩。按赝势价电子数和电荷自动选择偶电子 1、奇电子 2。可点击单份结果的多重度修改。多重度为 1 时，正负局域磁矩可以抵消。请检查收敛后的自旋分布。');
   addText('逐位分配 · 方案 B','保留原有近邻初猜和内置模板，MAX_ITER 与 MAX_SCF 均为 2000。切换方案会重新生成当前列表。两个内置方案分别保留各自的路径设置。');
  addText('02　HSE DOS','确认优化收敛后，拖入 GEO_OPT 或 CELL_OPT 的文本 .restart。需含显式 A/B/C、内嵌坐标、KIND 与原子总数。继承源文件的多重度，移除 +U，补充 AUX_FIT。请另行准备与终态匹配的 WFN，在输出设置中核对引用。');
-  addText('计算节点','连接私有库后可选择节点，自动替换模板内已有的 UZH 基组路径。两个阶段各自保存节点设置。登记前可核对编号、配比、阶段、目标批次和节点。登记不会提交计算。');
-  addText('路径和模板','两个阶段各自保留列表和设置。可修改路径或单独拖入 .inp 模板。短文件名要求 CP2K 能找到相应数据文件。网页无法验证服务器路径或判断收敛。');
+ addText('基组与赝势','转换时无需选择节点。内置模板使用 BASIS_MOLOPT_UZH 和 POTENTIAL_UZH，仅 HSE DOS 使用 BASIS_ADMM_UZH。请确保 CP2K 能找到这些文件。');
+ addText('自选模板','拖入 .inp 时会移除这三种库文件的目录前缀。登记任务时仍可选择计算节点。');
  addText('下载','每次最多 256 份，共 128 MiB。ZIP 只含当前阶段转换成功的输入文件。');
  body.append(node('p','tip','文件只在当前页面内存里处理。刷新或关闭前，请先下载需要的结果。'));
  actions(button('知道了','small green',()=>modal.close()));
 };
 function changeTemplate(next){
- if(!opt&&next!==DEFAULT)next={...next,text:useWorkingDirectory(next.text)};
+ if(next!==builtin())next={...next,text:useWorkingDirectory(next.text,opt)};
  const checked=inspectTemplate(next.text,opt);
- cluster='';spinPaths.clear();
+ spinPaths.clear();
  template=next;activeText=next.text;meta=checked;pathOverrides={};
  queue.forEach(update);render();modal.close();note('已切换模板'+(queue.length?'，并重新转换 '+queue.length+' 份文件':''));
 }
@@ -1450,12 +1432,7 @@ function render(){
  $('spinDefault').setAttribute('aria-pressed',String(!seeded));
  $('spinSeed').setAttribute('aria-pressed',String(seeded));
  $('seedInfo').hidden=!opt||template!==SEED_OPT;
- $('seedInfo').textContent='方案 B 沿用旧模板，MAX_ITER 和 MAX_SCF 均为 2000。'+
-   (basisEdited()?'已使用自定义基组路径。':'请核对基组目录。');
- $('station').value=cluster;
- $('station').hidden=!stations.length;
- $('pathInfo').textContent=basisEdited()?'自定义基组路径':cluster?'已应用节点基组目录':stations.length?'使用模板中的路径':'使用模板路径，可手动设置';
-
+ $('seedInfo').textContent='方案 B 沿用旧模板，MAX_ITER 和 MAX_SCF 均为 2000。';
  for(const [i,id] of ['modeHse','modeOpt'].entries()){
    const badge=$(id).querySelector('.count'),size=i===+opt?queue.length:stages[i].queue.length;
    badge.textContent=size;badge.hidden=!size;
@@ -1471,7 +1448,7 @@ function render(){
  $('sourceTag').textContent=template===builtin()?'内置':'自选';
  $('paths').classList.toggle('customPaths',custom);
  const abs=meta.paths.some(p=>/^(?:\/|[A-Za-z]:[\\/])/.test(p));
- $('meta').textContent=(opt?'MAX_ITER '+meta.max_iter+'  ·  ':'')+'MAX_SCF '+meta.max_scf+'  ·  '+meta.cutoff+(/^[\d+.Ee-]+$/.test(meta.cutoff)?' Ry':'')+'  ·  '+(custom?'自定义路径':cluster?hostName():abs?'核对路径':'相对路径');
+ $('meta').textContent=(opt?'MAX_ITER '+meta.max_iter+'  ·  ':'')+'MAX_SCF '+meta.max_scf+'  ·  '+meta.cutoff+(/^[\d+.Ee-]+$/.test(meta.cutoff)?' Ry':'')+'  ·  '+(custom?'自定义路径':abs?'核对路径':'相对路径');
  $('drop').classList.toggle('compact',queue.length>0);
  $('pickText').textContent=queue.length?'继续添加':'选择文件';
  $('results').hidden=!queue.length;
@@ -1505,7 +1482,7 @@ function render(){
    card.append(node('div','fileOutput','→ '+file.out));
    const info=node('div','fileInfo',r.atom_count+' 个原子 · '+(opt?r.electrons+' 个价电子':Object.keys(r.kind_counts).length+' 种 KIND · '+(r.uks?'UKS':'RKS'))+' · ');
    if(opt)info.append(button('多重度 '+r.multiplicity+(file.opts.multiplicity?'（手动）':'（自动）'),'link',()=>edit(file,true)));
-   else info.append('多重度 '+r.multiplicity+' · '+(basisEdited()?'自定义基组路径':hostName()));
+   else info.append('多重度 '+r.multiplicity+' · '+libraryLabel());
    card.append(info);
    buttons.append(button('预览','small',()=>preview(file)),button('输出设置','small',()=>edit(file)),
                   button('下载 .inp','small green',()=>download(file.result.text,file.out),'down'));
@@ -1530,7 +1507,7 @@ async function read(file){
 }
 async function addFiles(files){
  if(!files.length||busy)return;
- busy=true;for(const id of ['browse','modeOpt','modeHse','clear','paths','inspect','swap','spinDefault','spinSeed','station'])$(id).disabled=true;
+ busy=true;for(const id of ['browse','modeOpt','modeHse','clear','paths','inspect','swap','spinDefault','spinSeed'])$(id).disabled=true;
  try{
   const templates=files.filter(f=>/\.inp$/i.test(f.name));
   if(templates.length){
@@ -1555,7 +1532,7 @@ async function addFiles(files){
  }catch(e){
   pop('文件未导入');body.append(node('p','err',e.message),node('p','','当前模板及已有结果保持不变。'));
   actions(button('关闭','small',()=>modal.close()),button('选择模板','small green',()=>$('template').click()));
- }finally{busy=false;for(const id of ['browse','modeOpt','modeHse','clear','paths','inspect','swap','spinDefault','spinSeed','station'])$(id).disabled=false}
+ }finally{busy=false;for(const id of ['browse','modeOpt','modeHse','clear','paths','inspect','swap','spinDefault','spinSeed'])$(id).disabled=false}
 }
 $('drop').onclick=()=>{if(!busy)$('files').click()};
 for(const input of [$('files'),$('template')]){
