@@ -149,7 +149,6 @@ dialog.quick-status::backdrop{background:transparent;backdrop-filter:none}
 .status-choice .svg{margin-left:auto}
 .status-choice[aria-pressed=true],.status-choice:focus-visible{background:var(--tint);color:var(--deep);font-weight:650}
 .status-choice:hover:enabled{color:white;background:#087d70}
-.status-choice[aria-busy=true]::after{content:"保存中…";margin-left:auto;font-size:12px}
 .status-choice:disabled{opacity:.5;cursor:default}
 .file-hover:after{content:"松开以导入组分、.out 或 .dos";position:fixed;inset:14px;pointer-events:none;display:grid;place-items:center;font-size:clamp(18px,3vw,28px);font-weight:650;background:color-mix(in srgb,var(--paper) 92%,transparent);border:2px dashed var(--accent);border-radius:18px;color:var(--deep);z-index:50}
 #importList .warn,.dos-output .warn{color:var(--neg)}
@@ -302,3 +301,24 @@ dialog.batch-results{width:min(930px,96vw)}
 .relay-output b{color:var(--deep)}
 #restartCount{border-radius:6px;min-width:22px;padding:0 5px;color:var(--deep);background:var(--tint);font-size:12px}
 #restartSync{height:36px}
+
+/* Status writes stay visible without covering the controls under the pointer. */
+#statusSave{position:fixed;right:clamp(12px,2vw,30px);bottom:calc(20px + env(safe-area-inset-bottom));z-index:98;display:flex;align-items:center;gap:13px;max-width:calc(100vw - 24px);padding:10px 15px;font-size:13px;font-weight:550;line-height:1.5;color:var(--ink);border:1px solid var(--edge);background:var(--paper);border-radius:12px;box-shadow:0 3px 18px #0c31461a;pointer-events:none}
+#statusSave span{display:flex;align-items:center;gap:9px}
+#statusSave span::before,.pill[data-write]::after{content:"";box-sizing:border-box;flex:none;border-radius:50%}
+#statusSave[data-state=pending] span::before{width:14px;height:14px;border:2px solid var(--edge);border-top-color:var(--blue);border-right-color:var(--blue);animation:save-spin .9s linear infinite}
+@keyframes save-spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){#statusSave[data-state=pending] span::before{animation:none}}
+#statusSave[data-state=success]{color:var(--deep)}
+#statusSave[data-state=success] span::before{width:7px;height:12px;border:solid currentColor;border-width:0 2px 2px 0;border-radius:0;transform:translateY(-1px) rotate(45deg)}
+#statusSave[data-state=error],.write-reason{color:var(--neg)}
+#statusSave[data-state=error] span::before{content:"!";background:var(--neg);color:var(--paper);line-height:17px;width:17px;text-align:center}
+#statusSave button{pointer-events:auto;background:var(--tint);border-radius:7px;padding:4px 10px;font-size:13px}
+.pill[data-write]{position:relative}
+.pill[data-write]::after{position:absolute;right:-4px;top:-3px;width:10px;height:10px;border:2px solid var(--paper);background:var(--blue)}
+.pill[data-write=error]::after{background:var(--neg)}
+.write-items{margin:14px 0;padding:7px 14px 7px 38px;background:var(--wash);max-height:32vh;overflow:auto;border-radius:10px;font-size:14px}
+.write-items li{padding:6px 0;overflow-wrap:anywhere}
+.write-items li::marker{color:var(--muted)}
+#discardStatus{margin-right:auto;color:var(--neg)}
+@media(max-width:760px){body:has(#statusSave:not([hidden])) #toast{bottom:86px}}
