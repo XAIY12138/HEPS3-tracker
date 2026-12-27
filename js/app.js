@@ -1,5 +1,5 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData,activeClusters} from './model.js?v=6'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=6'
 import {systemKey,parseElements} from './systems.js?v=6'
 import {identifyOutput,checkComposition} from './outputs.js?v=6'
 import {registerInputs} from './register.js?v=6'
@@ -16,7 +16,7 @@ import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAna
 let snapshot,state,axis,metric,store,mode,filtered=[],f,timer,saving=false
 const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
 let frame=$('#converter')
-let systems=[],switching=false,port,presets,storeCanWrite=false
+let systems=[],switching=false,port,storeCanWrite=false
 const shared=()=>mode==='github'
 const currentKey=()=>systemKey(state.config)
 const archived=()=>!!state.data.system?.archived
@@ -88,10 +88,9 @@ function setSource(next,client,payload,identity,keepSystems=false){
  validateData(payload.config,payload.data,{publicView:next==='board'})
  if(!keepSystems){
    systems=[]
-   presets=null
    if(shared()||mode==='local'){
      port?.close();port=null
-     // Disconnecting must discard the private paths and converted inputs immediately.
+     // Disconnecting must discard converted inputs immediately.
      const clean=frame.cloneNode(false)
      clean.removeAttribute('src')
      clean.addEventListener('load',connectWorkshop)
@@ -269,36 +268,15 @@ document.addEventListener('change',async e=>{
 })
 function visitRow(el){openRow(el.dataset.id,el.dataset.stage)}
 // The preview runs without access to GitHub, the parent DOM or credentials.
-// Send only the available preset names and validated basis directory strings.
 function showWorkshop(){
- if($('#workshop').hidden)return
- if(!frame.hasAttribute('src'))frame.src='./workshop.html?v=6'
- if(!port||!shared()||presets)return
- const client=store,connection=port
- const load=client.workshopPresets()
- presets=load
- load.then(value=>{
-   if(load!==presets||connection!==port)return
-   if(!value||value.version!==1)throw Error()
-   const stations=activeClusters(state.config).flatMap(({id,name})=>{
-     const dir=value.basisDirs?.[id]
-     return typeof dir==='string'&&/^\/(?:[\w.+-]+\/)+$/.test(dir)?[{id,name,dir}]:[]
-   })
-   if(!stations.length)throw Error()
-   connection.postMessage({type:'heps3:stations',stations})
- }).catch(()=>{
-   if(load!==presets)return
-   presets=null
-   if(store!==client)showWorkshop()
-   else notify('未加载节点预设，可在工坊中手动设置基组路径。')
- })
+ if(!$('#workshop').hidden&&!frame.hasAttribute('src'))frame.src='./workshop.html?v=7'
 }
 function connectWorkshop(event){
  if(event.target!==frame)return
  if(!frame.hasAttribute('src'))return
  port?.close()
  const link=new MessageChannel()
- port=link.port1;presets=null
+ port=link.port1
  port.onmessage=({data:msg})=>{
    if(msg?.type!=='heps3:register'||dialog.open||saving||$('#workshop').hidden)return
    if(switching||locked())return notify('当前体系不可登记。')
@@ -315,7 +293,6 @@ function connectWorkshop(event){
  }
  // sandboxed without allow-same-origin, so the frame's origin is opaque.
  frame.contentWindow.postMessage({type:'heps3:link'},'*',[link.port2])
- showWorkshop()
 }
 frame.addEventListener('load',connectWorkshop)
 
