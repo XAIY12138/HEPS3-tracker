@@ -1,9 +1,9 @@
 
-import {escapeHTML as h,overall,nextStage,gap,formatDuration,activeClusters,clusterName} from './model.js?v=11'
-import {icon} from './icons.js?v=11'
-import {isPure,rowSites} from './systems.js?v=11'
-import {absoluteMoment} from './magnetism.js?v=11'
-import {batchLabel} from './allbatches.js?v=11'
+import {escapeHTML as h,overall,nextStage,gap,formatDuration,activeClusters,clusterName} from './model.js?v=12'
+import {icon} from './icons.js?v=12'
+import {isPure,rowSites} from './systems.js?v=12'
+import {absoluteMoment} from './magnetism.js?v=12'
+import {batchLabel} from './allbatches.js?v=12'
 const hasBatch=r=>Number.isSafeInteger(r.batch)&&r.batch>0
 const batchAttr=r=>hasBatch(r)?' data-batch="'+r.batch+'"':''
 const batchPrefix=r=>hasBatch(r)?batchLabel(r.batch)+' · ':''
@@ -86,11 +86,8 @@ export function selectedRows(rows,c,f){
  })
 }
 const byline=who=>who?`<small class="byline" title="${h(who)}">${icon('person',12)} ${h(who)}</small>`:''
-export function renderTable(c,rows,f,axis,mode,writable=false){
- const headings=[['id','组分编号'],['counts','化学式'],...c.stages.map(s=>['s:'+s.key,s.label]),['gap','带隙 (eV)']]
- if(mode!=='board')headings.push(['updated','最后更新'])
- $('#rows').innerHTML=`<table><thead><tr>${headings.map(([k,v])=>`<th aria-sort="${f.sort===k?(f.dir===1?'ascending':'descending'):'none'}"><button data-sort="${k}" ${f.sort===k?'data-current':''}>${h(v)}${icon(f.sort===k?(f.dir===1?'up':'down'):'sort',14)}</button></th>`).join('')}<th></th></tr></thead><tbody>
- ${rows.map(r=>`<tr class="data-row" data-id="${r.id}"${batchAttr(r)}>
+export function renderTable(c,rows,f,axis,mode,writable=false,changedId=''){
+ const rowHTML=r=>`<tr class="data-row" data-id="${r.id}"${batchAttr(r)}>
  <td><button class="row-id" data-id="${r.id}"${batchAttr(r)}>${r.id}${hasBatch(r)?'<small class="byline">'+batchLabel(r.batch)+'</small>':''}</button></td>
  <td title="${fractions(r,c)}"><span class="formula">${chemistry(r,c)}</span><small>${isPure(c)?rowSites(r,c)+' 个金属位点':axis+' 摩尔分数 '+((r.counts[axis]||0)/c.metalSites).toFixed(3)}</small></td>
  ${c.stages.map(({key,label})=>{
@@ -103,7 +100,21 @@ export function renderTable(c,rows,f,axis,mode,writable=false){
  <td>${gap(r,c)!=null?'<span class="gapval">'+gap(r,c)+'</span>':'<span class="dash">—</span>'}</td>
  ${mode==='board'?'':`<td class="muted" title="${h(r.updatedAt)}">${dateText(r.updatedAt)}${byline(r.updatedBy)}</td>`}
  <td class="muted"><div class="row-actions">${['github','local'].includes(mode)?`<button class="link" data-locations="${r.id}" title="查看计算目录">${icon('folder',16)}位置</button>`:icon('right',16)}
- ${writable?`<button class="link remove" data-remove="${r.id}" aria-label="删除组分 ${r.id}">${icon('trash',15)}删除</button>`:''}</div></td></tr>`).join('')}</tbody></table>${rows.length?'':'<div class="empty">没有匹配的组分。<button class="link" id="clearFilters">清空筛选</button></div>'}`
+ ${writable?`<button class="link remove" data-remove="${r.id}" aria-label="删除组分 ${r.id}">${icon('trash',15)}删除</button>`:''}</div></td></tr>`
+ // Preserve scroll position and the other rows on a quick status edit.
+ // Fall back to the normal renderer when sorting or filtering moved a row.
+ if(changedId&&rows.length){
+   const body=$('#rows tbody')
+   if(body?.rows.length===rows.length&&rows.every((row,i)=>body.rows[i].dataset.id===row.id)){
+     const index=rows.findIndex(row=>row.id===changedId)
+     if(index>=0)body.rows[index].outerHTML=rowHTML(rows[index])
+     return
+   }
+ }
+ const headings=[['id','组分编号'],['counts','化学式'],...c.stages.map(s=>['s:'+s.key,s.label]),['gap','带隙 (eV)']]
+ if(mode!=='board')headings.push(['updated','最后更新'])
+ $('#rows').innerHTML=`<table><thead><tr>${headings.map(([k,v])=>`<th aria-sort="${f.sort===k?(f.dir===1?'ascending':'descending'):'none'}"><button data-sort="${k}" ${f.sort===k?'data-current':''}>${h(v)}${icon(f.sort===k?(f.dir===1?'up':'down'):'sort',14)}</button></th>`).join('')}<th></th></tr></thead><tbody>
+ ${rows.map(rowHTML).join('')}</tbody></table>${rows.length?'':'<div class="empty">没有匹配的组分。<button class="link" id="clearFilters">清空筛选</button></div>'}`
  $('#count').textContent=rows.length
 }
 // 各计算阶段和布居方法分别作图，缺失结果不补零。

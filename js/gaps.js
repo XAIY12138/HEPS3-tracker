@@ -1,8 +1,8 @@
-import {identifyOutput,checkComposition} from './outputs.js?v=11'
-import {readDos,applyGaps,makeDosPlot,plotSeries} from './dos.js?v=11'
-import {escapeHTML as h} from './model.js?v=11'
-import {icon} from './icons.js?v=11'
-import {$,options} from './views.js?v=11'
+import {identifyOutput,checkComposition} from './outputs.js?v=12'
+import {readDos,applyGaps,makeDosPlot,plotSeries} from './dos.js?v=12'
+import {escapeHTML as h} from './model.js?v=12'
+import {icon} from './icons.js?v=12'
+import {$,options} from './views.js?v=12'
 
 const round=v=>Number(v.toFixed(3))
 function chooser(container,multiple,read){

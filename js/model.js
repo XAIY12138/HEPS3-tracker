@@ -1,6 +1,6 @@
-import {validateMagnetism,absoluteMoment} from './magnetism.js?v=11'
-import {withSystem,isPure,pureSystem,validMetals,rowSites} from './systems.js?v=11'
-import {validateDosPlot} from './dos.js?v=11'
+import {validateMagnetism,absoluteMoment} from './magnetism.js?v=12'
+import {withSystem,isPure,pureSystem,validMetals,rowSites} from './systems.js?v=12'
+import {validateDosPlot} from './dos.js?v=12'
 export const escapeHTML = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const keyPattern=/^[a-zA-Z][\w-]*$/
 const idPattern=/^\d+(?:\.\d+)?$/

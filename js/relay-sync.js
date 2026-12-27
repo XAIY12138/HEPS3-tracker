@@ -1,10 +1,10 @@
-import {activeClusters,escapeHTML as h} from './model.js?v=11'
-import {systemKey,systemLabel} from './systems.js?v=11'
-import {listPending,clearPending,relayChannel} from './relay-inbox.js?v=11'
-import {pullResults,validatedBox,watchResults} from './relay-client.js?v=11'
-import {taskBox,restartBox,readBox,removeEntries} from './relay-store.js?v=11'
-import {readBatchResult,applyBatchResults,batchFieldState,resultLabel} from './imports.js?v=11'
-import {identifyOutput,checkComposition} from './outputs.js?v=11'
+import {activeClusters,escapeHTML as h} from './model.js?v=12'
+import {systemKey,systemLabel} from './systems.js?v=12'
+import {listPending,clearPending,relayChannel} from './relay-inbox.js?v=12'
+import {pullResults,validatedBox,watchResults} from './relay-client.js?v=12'
+import {taskBox,restartBox,readBox,removeEntries} from './relay-store.js?v=12'
+import {readBatchResult,applyBatchResults,batchFieldState,resultLabel} from './imports.js?v=12'
+import {identifyOutput,checkComposition} from './outputs.js?v=12'
 
 const stages={d3bj_600Ry:'结构优化',hse_dos:'HSE_DOS'}
 const normalized=path=>(path||'').replace(/\/+$/,'')

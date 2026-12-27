@@ -1,18 +1,19 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=11'
-import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=11'
-import {restartSync} from './restart-sync.js?v=11'
-import {registerInputs} from './register.js?v=11'
-import {demo} from './demo.js?v=11'
-import {directoryBadge,watchDirectoryInbox,directoryDialog,verifySync} from './relay-sync.js?v=11'
-import {icon} from './icons.js?v=11'
-import {GitHubStore} from './github.js?v=11'
-import {editRow} from './editor.js?v=11'
-import {importCompositions,importResults} from './imports.js?v=11'
-import {importGaps} from './gaps.js?v=11'
-import {audit,addTask,locations,changeStatus,statusChoices} from './tasks.js?v=11'
-import {boardRepo,boardStore} from './board.js?v=11'
-import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=11'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=12'
+import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=12'
+import {restartSync} from './restart-sync.js?v=12'
+import {registerInputs} from './register.js?v=12'
+import {demo} from './demo.js?v=12'
+import {directoryBadge,watchDirectoryInbox,directoryDialog,verifySync} from './relay-sync.js?v=12'
+import {icon} from './icons.js?v=12'
+import {GitHubStore} from './github.js?v=12'
+import {editRow} from './editor.js?v=12'
+import {importCompositions,importResults} from './imports.js?v=12'
+import {importGaps} from './gaps.js?v=12'
+import {audit,addTask,locations,statusChoices} from './tasks.js?v=12'
+import {createStatusQueue,guardData} from './status-queue.js?v=12'
+import {boardRepo,boardStore} from './board.js?v=12'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=12'
 
 let snapshot,state,axis,metric,store,mode,filtered=[],f,timer,saving=false
 const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
@@ -40,15 +41,123 @@ function localStore(key=''){
    systems=value.systems||[{key,legacyBatch:0}]
    return value
  }
- return {load:()=>request(),save:(_,data)=>request({data,version:snapshot.version}),clear:()=>{},
+ return {load:()=>request(),save:(_,data,_message,_verify,{version=snapshot.version}={})=>request({data,version}),clear:()=>{},
    get systems(){return systems},openSystem:localStore,
    createPureSystem:()=>request({action:'createPure'}),
    createSystem:(elements,metalSites)=>request({action:'create',elements,metalSites}),
-   setArchived:archived=>request({action:'archive',archived,version:snapshot.version})}
+   setArchived:archived=>request({action:'archive',archived,version:statusAck?.version??snapshot.version})}
 }
 function notify(message){
  clearTimeout(timer);$('#toast').textContent=message;$('#toast').hidden=false
  timer=setTimeout(()=>{$('#toast').hidden=true},4200)
+}
+// Quick edits never enter the modal's global saving/inert state. Keep server
+// acknowledgements separate from a poll, especially while a form is open.
+let statusQueue,statusAck,noticeTimer,analysisTimer,inboxRead
+const notice=document.createElement('div')
+notice.id='statusSave'
+notice.hidden=true
+notice.innerHTML='<span role="status" aria-live="polite"></span><button class="link" hidden>查看</button>'
+document.body.append(notice)
+notice.querySelector('button').onclick=reviewStatus
+notice.querySelector('button').title='查看未确认的状态更改'
+function warnBeforeExit(event){
+ event.preventDefault()
+ event.returnValue=''
+}
+function markSaving(){
+ const list=statusQueue?.pending||[]
+ const keys=new Set(list.map(op=>op.id+'/'+op.key))
+ for(const el of document.querySelectorAll('#rows .pill[data-write]')){
+   delete el.dataset.write;el.removeAttribute('aria-description')
+ }
+ if(!keys.size)return
+ for(const el of document.querySelectorAll('#rows .pill[data-id]')){
+   if(!keys.has(el.dataset.id+'/'+el.dataset.stage))continue
+   el.dataset.write=statusQueue.error?'error':'pending'
+   el.setAttribute('aria-description',statusQueue.error?'状态未保存，请查看提示':'状态正在后台保存')
+ }
+}
+function showWrites(saved=false){
+ clearTimeout(noticeTimer)
+ const n=statusQueue?.pending.length||0
+ const failed=!!statusQueue?.error
+ if(n)window.addEventListener('beforeunload',warnBeforeExit)
+ else window.removeEventListener('beforeunload',warnBeforeExit)
+ markSaving()
+ notice.hidden=!n&&!saved
+ notice.dataset.state=failed?'error':n?'pending':'success'
+ notice.querySelector('button').hidden=!failed
+ notice.querySelector('span').textContent=n?
+   (failed?n+' 项状态未确认':'正在保存 '+n+' 项状态')+(statusQueue.volatile?' · 请勿刷新':''):
+   (saved?(shared()?'已保存到私有库':'已保存到本机'):'')
+ if(saved)noticeTimer=setTimeout(()=>{notice.hidden=true},1800)
+}
+function startWrites(client){
+ statusQueue?.stop()
+ statusQueue=statusAck=inboxRead=null
+ if(storeCanWrite&&!client?.legacy){
+   let storage
+   if(shared())try{storage=window.sessionStorage}catch{}
+   const q=createStatusQueue({client,actor,storage,readInProgress:()=>inboxRead,
+     onChange:()=>{if(statusQueue===q&&q.pending.length)showWrites()},
+     onSaved:value=>{
+       if(statusQueue!==q||store!==client)return
+       checkedAt=Date.now()
+       if(dialog.open||saving)statusAck=value
+       else applySnapshot(value)
+       syncLabel()
+       showWrites(true)
+     }})
+   statusQueue=q
+   const restored=writable&&q.recover(snapshot)
+   if(restored)useSnapshot(restored)
+ }
+ showWrites()
+}
+function reviewStatus(){
+ const q=statusQueue,client=store
+ if(!q?.error||dialog.open||switching||saving)return
+ const reason=q.error.message.replace(/\.stages\.([\w-]+)\.status/g,(_,key)=>
+   ' 的 '+(state.config.stages.find(s=>s.key===key)?.label||key)+' 状态')
+ const items=q.pending.map(({id,key,status})=>{
+   const stage=state.config.stages.find(s=>s.key===key)?.label||key
+   const label=statusChoices.find(([k])=>k===status)?.[1]||status
+   return '<li><code>'+h(id)+'</code> · '+h(stage)+' · <strong>'+h(label)+'</strong></li>'
+ }).join('')
+ modal({title:'状态尚未确认',html:'<p class="write-reason">'+h(reason)+'</p><ol class="write-items">'+items+'</ol>'+
+   '<p class="hint">列表按操作顺序显示。关闭此窗口会保留待保存的更改。</p>',
+   buttons:'<button class="link remove" id="discardStatus">放弃本地更改…</button>'+
+     '<button class="btn" data-close>关闭</button>'+(q.recovery?'':'<button class="btn primary" id="retryStatus">重试保存</button>')})
+ if($('#retryStatus'))$('#retryStatus').onclick=()=>{
+   dialog.close()
+   q.retry().catch(()=>{}) // onChange keeps the error visible and actionable.
+ }
+ $('#discardStatus').onclick=()=>{
+   modal({title:'使用最新数据？',html:'<p>将重新读取当前体系并放弃这 '+q.pending.length+' 项本地状态更改。已写入的记录会保留。读取失败时，本地更改也会保留。</p>',
+     confirm:'放弃并重新读取',onConfirm:async()=>{
+       const value=await client.load()
+       if(client!==store||q!==statusQueue)return
+       q.discard()
+       pending=statusAck=null;checkedAt=Date.now()
+       useSnapshot(value)
+       if(!state.config.elements.includes(axis))axis=state.config.elements[0]
+       dialog.close();render();showWrites()
+       notify('已重新读取最新数据')
+     }})
+ }
+}
+async function finishStatuses(){
+ const q=statusQueue
+ if(!q?.pending.length)return
+ try{await q.flush()}
+ catch{throw Error('还有未确认的状态。请关闭窗口，点击“查看”核对或重试。')}
+ if(q!==statusQueue)throw Error('数据源已切换，请重新核对。')
+}
+function confirmExit(){
+ if(!statusQueue?.pending.length)return true
+ const hint=shared()&&!statusQueue.volatile?'可在此标签页重新连接相同账号和体系后核对。':'未保存的状态可能丢失。'
+ return window.confirm('还有状态未确认。'+hint+'仍要断开当前连接吗？')
 }
 function report(text){$('#message').textContent=text}
 function modal({title,html,style='',buttons,confirm,onConfirm}){
@@ -61,7 +170,11 @@ function modal({title,html,style='',buttons,confirm,onConfirm}){
  dialog.onclose=()=>{
    if(dialog.open)return
    dialog.replaceChildren()
-   if(pending){applySnapshot(pending);pending=null}
+   if(statusAck&&!statusQueue?.pending.length){
+     const value=statusAck;statusAck=null
+     applySnapshot(value)
+   }
+   if(pending&&!statusQueue?.pending.length){applySnapshot(pending);pending=null}
    autoRefresh()
  }
  if(confirm&&onConfirm)$('#confirm').onclick=async()=>{
@@ -108,6 +221,7 @@ function setSource(next,client,payload,identity,keepSystems=false){
  if(mode==='local')systems=client.systems
  actor=mode==='local'?nickname:identity?.login||''
  checking=pending=null;checkedAt=Date.now()
+ startWrites(client)
  metric="gap"
  axis=state.config.elements.includes('Co')?'Co':state.config.elements[0]
  reset();$('#filters').hidden=true
@@ -117,6 +231,7 @@ function setSource(next,client,payload,identity,keepSystems=false){
  }).catch(()=>{if(client===store)notify('已打开默认体系，其他体系列表读取失败，请点击刷新。')})
 }
 function applySnapshot(value){
+ if(value===snapshot)return
  const configChanged=JSON.stringify(snapshot.config)!==JSON.stringify(value.config)
  if(!configChanged&&(mode==='local'?value.version===snapshot.version:JSON.stringify(snapshot.data)===JSON.stringify(value.data)))return
  useSnapshot(value)
@@ -131,11 +246,18 @@ function syncLabel(error=false){
 }
 async function refresh(manual=false){
  if(!store||checking||saving||dialog.open||switching)return
+ if(statusQueue?.pending.length){
+   if(manual){
+     if(statusQueue.error)return reviewStatus()
+     notify('状态正在保存，完成后会自动更新。')
+   }
+   return
+ }
  const client=store,base=state
  checking=client
  try{
    const value=await (client.poll?client.poll():client.load())
-   if(client!==store||base!==state)return
+   if(client!==store||base!==state||statusQueue?.pending.length)return
    if(client.systems&&JSON.stringify(client.systems)!==JSON.stringify(systems)){
      systems=client.systems;renderSystems()
    }
@@ -158,11 +280,14 @@ function autoRefresh(){
 setInterval(autoRefresh,1000)
 document.addEventListener('visibilitychange',autoRefresh)
 window.addEventListener('focus',autoRefresh)
-function draw(){
+function draw(changedId=''){
  const c=state.config
  filtered=selectedRows(state.data.compositions,c,f)
- renderTable(c,filtered,f,axis,mode,writable)
- renderAnalysis(c,filtered,axis,metric)
+ renderTable(c,filtered,f,axis,mode,writable,changedId)
+ markSaving()
+ clearTimeout(analysisTimer)
+ if(changedId)analysisTimer=setTimeout(()=>renderAnalysis(state.config,filtered,axis,metric),280)
+ else renderAnalysis(c,filtered,axis,metric)
  const active=['stage','status','cluster','element','owner'].filter(k=>f[k]).length
  const button=$('#filterToggle')
  button.innerHTML=icon('filter')+'筛选'+(active?' · '+active:'')
@@ -227,6 +352,7 @@ async function switchSystem(key,legacyBatch=0){
  $('#sync').textContent='切换体系中…'
  let next
  try{
+   await finishStatuses()
    next=await original.openSystem(key,legacyBatch)
    const payload=await next.load(),identity=await next.identity?.()
    if(store!==original)return
@@ -243,6 +369,7 @@ function newPureSystem(){
  if(!storeCanWrite)return notify('尚未建立纯相清单。请连接有写入权限的私有库后创建。')
  const client=store
  modal({title:'创建纯相清单',html:'<p>将 NiPS₃、MnPS₃ 等单金属材料放在同一清单中。每个结构单独记录金属位点数，支持不同大小的超胞。</p><p class="hint">只新建空清单，现有体系和计算记录保持不变。</p>',confirm:'创建并切换',onConfirm:async()=>{
+   await finishStatuses()
    const key=await client.createPureSystem()
    if(store!==client)return
    if(!systems.some(item=>item.key===key))systems.push({key,legacyBatch:0})
@@ -257,6 +384,7 @@ function newSystem(){
  '<label class="field pad-top">金属位点总数<input type="number" min="1" step="1" id="sites" value="'+(state.config.metalSites??98)+'"></label>'+
  '<p class="hint">自动补上 PS₃。同一组元素的不同配比，请在已有体系中添加任务。</p>',confirm:'创建并切换',onConfirm:async()=>{
    const elements=parseElements($('#newElements').value)
+   await finishStatuses()
    const key=await client.createSystem(elements,$('#sites').valueAsNumber)
    if(store!==client)return
    systems.push({key,legacyBatch:0})
@@ -270,9 +398,10 @@ function toggleArchive(){
  const action=target?'封存数据':'数据解封'
  modal({title:action,html:'<strong>'+h(key)+' · '+expected.compositions.length+' 个组分</strong><p>'+
    (target?'封存后，整个体系只能查看和导出。新增、修改、删除、登记和工作站录入都会暂停，直到手动解封。':'解封后，有写入权限的成员可以重新修改这个体系。')+'</p>',confirm:action,onConfirm:async()=>{
+     await finishStatuses()
      const value=await client.setArchived(target,expected)
      if(store!==client)return
-     pending=null;checkedAt=Date.now();applySnapshot(value)
+     pending=statusAck=null;checkedAt=Date.now();applySnapshot(value)
      dialog.close()
      notify(key+(target?' 已封存，只读':' 已解封'))
    }})
@@ -340,6 +469,7 @@ function source(intent='',files=[]){
  <p class="hint">请只在可信的站点输入令牌。读取需要 Contents 读取权限，保存需要读写权限。令牌只在内存中使用，刷新或退出即清除。</p>
  <p class="hint">切换数据源不会复制或上传当前记录。</p>`,
  confirm:'连接私有库',onConfirm:async()=>{
+    if(!confirmExit())return
     const client=new GitHubStore($('#repo').value.trim(),$('#token').value.trim())
     $('#token').value=''
     try{
@@ -350,8 +480,9 @@ function source(intent='',files=[]){
     }
     catch(e){client.clear();throw e}
  }})
- if($('#exit'))$('#exit').onclick=()=>{if(saving)return;setSource('demo',null,demo());dialog.close();if(publicRepo)loadBoard();else notify('已切换至虚构演示数据')}
+ if($('#exit'))$('#exit').onclick=()=>{if(saving||!confirmExit())return;setSource('demo',null,demo());dialog.close();if(publicRepo)loadBoard();else notify('已切换至虚构演示数据')}
  if(useLocal)$('#local').onclick=async e=>{
+   if(!confirmExit())return
    const client=localStore()
    try{
      e.target.disabled=true
@@ -362,19 +493,20 @@ function source(intent='',files=[]){
 }
 async function commit(next,message,name=actor,verify){
  if(!writable||locked())throw Error('当前数据源只读。')
- const client=store
- const changed=storedWorkflowData(snapshot,state,audit(state.config,state.data,next,name||'本机'))
- if(/(?:github_pat_|gh[pousr]_)[a-zA-Z0-9_]{20,}/.test(JSON.stringify(changed)))
-   throw Error('检测到疑似 GitHub 令牌，已停止保存。请检查浏览器是否误填了登录信息。')
- const result=await client.save(snapshot.data,changed,message,verify)
+ const client=store,original=snapshot
+ const changed=storedWorkflowData(original,state,audit(state.config,state.data,next,name||'本机'))
+ guardData(changed)
+ await finishStatuses()
+ if(client!==store)throw Error('数据源已切换，请重新核对。')
+ const result=await client.save(original.data,changed,message,verify,{version:statusAck?.version??original.version})
  if(verify){
    if(store!==client)throw Error('数据源已切换，请重新核对，暂存已保留。')
    verify(result.data)
  }
  if(store!==client)return
  if(mode==='local')actor=nickname=name
- pending=null;checkedAt=Date.now()
- useSnapshot({...snapshot,...result});dialog.close();render()
+ pending=statusAck=null;checkedAt=Date.now()
+ useSnapshot({...original,...result});dialog.close();render()
  notify(mode==='github'?'已保存到私有仓库':'已保存到本机私有目录')
 }
 function signature(){
@@ -408,7 +540,7 @@ function openRow(id,stage,output){
   await commit(next,msg,name)
  }})
 }
-// 复用详情的提交、并发合并和防重逻辑。按钮只修改当前阶段。
+// Right-click edits take effect locally before any repository I/O.
 function statusMenu(e){
  const pill=e.target.closest('.pill[data-id][data-stage]')
  if(!pill||!writable||locked()||switching||saving||dialog.open)return
@@ -421,24 +553,34 @@ function statusMenu(e){
  const rect=pill.getBoundingClientRect(),pointer=e.clientX||e.clientY
  const x=pointer?e.clientX:rect.left,y=pointer?e.clientY:rect.bottom
  pill.focus({preventScroll:true})
- let choice
  const html=statusChoices.map(([value,label])=>{
    const def=config.statuses.find(s=>s.key===value)
    const selected=value===current.status
    return '<button type="button" class="status-choice" data-choice="'+value+'" aria-pressed="'+selected+'" '+(def?'':'disabled')+'><i class="dot" style="--tone:'+h(def?.color||'#64748b')+'"></i>'+label+(selected?icon('check',16):'')+'</button>'
  }).join('')
- modal({title:id+' · '+stage.label,style:'quick-status',html,confirm:'保存状态',onConfirm:async()=>{
-   if(client!==store||base!==state||pending||switching)throw Error('数据已变化，请关闭菜单后重试。')
-   const next=changeStatus(base,id,key,choice,actor)
-   if(next===data){dialog.close();return}
-   const button=dialog.querySelector('[data-choice="'+choice+'"]')
-   button.setAttribute('aria-busy','true')
-   try{await commit(next,'update ['+id+'] '+key+' '+choice)}
-   finally{button.removeAttribute('aria-busy')}
- }})
+ modal({title:id+' · '+stage.label,style:'quick-status',html})
  const options=[...dialog.querySelectorAll('.status-choice:enabled')]
  options.forEach((button,index)=>{
-   button.onclick=()=>{if(!saving){choice=button.dataset.choice;$('#confirm').click()}}
+   button.onclick=()=>{
+     if(saving||!dialog.open)return
+     if(client!==store||base!==state||pending||switching||!statusQueue)
+       return report('数据已变化，请关闭菜单后重试。')
+     // While the menu was open, the last local disk write may have finished.
+     const before=statusAck?.version!=null?{...snapshot,version:statusAck.version}:snapshot
+     let next
+     try{next=statusQueue.enqueue(before,id,key,button.dataset.choice,actor)}
+     catch(err){report(err.message);return}
+     dialog.close()
+     if(next===before)return
+     statusAck=null
+     useSnapshot(next)
+     const {config:c,data:{compositions:rows}}=state
+     $('#filters').innerHTML=filterOptions(c,f,rows,mode)
+     renderStats(c,rows)
+     draw(id)
+     const updated=[...document.querySelectorAll('#rows .pill[data-write]')].find(el=>el.dataset.id===id&&el.dataset.stage===key)
+     updated?.focus({preventScroll:true})
+   }
    button.onkeydown=event=>{
      const to={ArrowUp:index-1,ArrowDown:index+1,Home:0,End:options.length-1}[event.key]
      if(to==null)return
@@ -484,13 +626,18 @@ async function openDirectorySync(){
  if(!store||mode==='board')return source('directory')
  if(locked()||!writable)return notify('当前体系只读，请切换至可写体系后再同步。')
  if(readingInbox||saving||switching||dialog.open)return
- const client=store,initial=state
+ const client=store
  const button=$('#directorySync')
  readingInbox=true
  button.disabled=true
  try{
+   await finishStatuses()
+   if(client!==store||dialog.open||switching||saving)return
    // Always recheck the active system before offering to clear already-saved rows.
-   const value=await client.load()
+   const initial=state
+   const read=inboxRead=client.load()
+   let value
+   try{value=await read}finally{if(inboxRead===read)inboxRead=null}
    if(client!==store||initial!==state||dialog.open||switching||saving)return
    applySnapshot(value)
    if(!writable||locked())return notify('当前体系已封存，暂存记录已保留。')

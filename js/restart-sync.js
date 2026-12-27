@@ -1,6 +1,6 @@
-import {escapeHTML as h} from './model.js?v=11'
-import {validatedBox,pullResults} from './relay-client.js?v=11'
-import {removeEntries,restartBox} from './relay-store.js?v=11'
+import {escapeHTML as h} from './model.js?v=12'
+import {validatedBox,pullResults} from './relay-client.js?v=12'
+import {removeEntries,restartBox} from './relay-store.js?v=12'
 
 export function successfulIds(entries,message,batch){
  if(message?.type!=='heps3:converted'||message.batch!==batch||!Array.isArray(message.successful))return []

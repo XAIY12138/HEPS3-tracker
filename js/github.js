@@ -1,5 +1,5 @@
-import { validateData, inheritsCellClaim } from './model.js?v=11';
-import { systemKey, withSystem, makeSystem, pureSystem, isPure, parseElements, sameElements } from './systems.js?v=11';
+import { validateData, inheritsCellClaim } from './model.js?v=12';
+import { systemKey, withSystem, makeSystem, pureSystem, isPure, parseElements, sameElements } from './systems.js?v=12';
 
 const CONFIG = 'data/config.json';
 const isSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value);
@@ -71,6 +71,10 @@ function mergeFields(base, local, remote, path, kind) {
   if (kind === 'row') {
     if (!local) throw new Error(`${path} 的记录已变更，未删除。请刷新并核对最新内容。`);
     if (!remote) throw new Error(`${path} 已被删除，不能同时修改。请保留草稿后刷新。`);
+    // A response may be lost after the repository already accepted a write.
+    // Only the very same audited edit can be acknowledged as our own retry.
+    if (local.history?.some(event => !base.history?.some(old => old.id === event.id)) &&
+        same(local, remote)) return remote;
     // 旧版仍可变更晶胞认领。它会改变新版看到的 D3 负责人，不能当作两个独立阶段合并。
     if (!same(base.stages.d3bj_600Ry, local.stages.d3bj_600Ry) &&
         (inheritsCellClaim(base.stages) || inheritsCellClaim(remote.stages)) &&
@@ -138,6 +142,55 @@ function mergeData(base, local, remote) {
   return { ...mergeFields(bMeta, lMeta, rMeta, '数据文件', 'metadata'), compositions };
 }
 
+// Shared by the module worker and the fallback. The worker receives just the
+// three versions of the data file and the effective schema, never a client.
+export function prepareWrite({ config, base, next, remote }, checkInputs = true) {
+  if (checkInputs) {
+    validateData(config, base);
+    validateData(config, next);
+  }
+  const data = mergeData(base, next, remote);
+  validateData(config, data);
+  return {
+    data,
+    content: same(data, remote) ? null : encode(data),
+    matchesNext: checkInputs && same(data, next),
+  };
+}
+
+async function prepareInBackground(job, signal) {
+  if (typeof Worker !== 'function') return prepareWrite(job);
+  const url = new URL('./status-worker.js', import.meta.url);
+  url.search = new URL(import.meta.url).search;
+  let worker, timeout, abort;
+  try {
+    worker = new Worker(url, { type: 'module' });
+    const result = await new Promise((resolve, reject) => {
+      abort = () => reject(new Error('已断开连接，请重新登录。'));
+      if (signal.aborted) return abort();
+      signal.addEventListener('abort', abort, { once: true });
+      worker.onmessage = ({ data }) => resolve(data);
+      worker.onerror = worker.onmessageerror = () => resolve(null);
+      timeout = setTimeout(() => resolve(null), 30_000);
+      worker.postMessage(job);
+    });
+    if (result) {
+      if (result.error) throw new Error(result.error);
+      return result;
+    }
+  } catch (error) {
+    // A validation error or a disconnect must never trigger a fallback write.
+    if (worker) throw error;
+  } finally {
+    clearTimeout(timeout);
+    if (abort) signal.removeEventListener('abort', abort);
+    worker?.terminate();
+  }
+  if (signal.aborted) throw new Error('已断开连接，请重新登录。');
+  // Older browsers or restricted environments may not support module workers.
+  return prepareWrite(job);
+}
+
 class ApiError extends Error {
   constructor(status) {
     const reason = {
@@ -180,6 +233,15 @@ export class GitHubStore {
     this.#batch = batch;
   }
 
+  // Isolate unconfirmed status clicks without persisting the token or any result data.
+  get statusScope() {
+    if (!this.#state || this.#legacy) return '';
+    const { id, branch } = this.#state.repo;
+    return JSON.stringify([id, branch, this.#path, this.systemKey]);
+  }
+  get statusRevision() {
+    return this.#state ? this.#state.config.sha + '/' + this.#state.data.sha : '';
+  }
   get batch() { return this.#batch; }
   get batches() { return [...this.#batches]; }
   get legacy() { return this.#legacy; }
@@ -232,18 +294,22 @@ export class GitHubStore {
       ? 'application/vnd.github.object+json' : 'application/vnd.github+json';
     const headers = { Accept: accept, Authorization: `Bearer ${this.#token}` };
     if (body) headers['Content-Type'] = 'application/json';
+    // A stalled request must not hold the status queue indefinitely. Keep
+    // logout cancellation independent of the deadline of a single request.
+    const deadline = AbortSignal.any && AbortSignal.timeout?.(120_000);
     try {
       const path = endpoint === '/user' ? '/user' : `/repos/${this.#repo}${endpoint}`;
       const response = await fetch(`https://api.github.com${path}`, {
         method: body ? 'PUT' : 'GET', headers, body: body && JSON.stringify(body),
         redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
-        signal: this.#abort.signal,
+        signal: deadline ? AbortSignal.any([this.#abort.signal, deadline]) : this.#abort.signal,
       });
       if (!response.ok) throw new ApiError(response.status);
       const result = await response.json();
       if (this.#token) return result;
     } catch (error) {
       if (error instanceof ApiError) throw error;
+      if (this.#token && deadline?.aborted) throw new Error('GitHub 请求超时，未确认结果。请检查网络后重试。');
       // 远端响应、网络异常都可能含敏感内容，不转发原文。
       if (this.#token) throw new Error('无法确认 GitHub 请求结果，请检查网络并重新加载数据。');
     }
@@ -507,7 +573,7 @@ export class GitHubStore {
     if (!same(base.system, next.system)) throw new Error('保存记录不能修改体系或封存信息。');
   }
 
-  async save(base, next, message, verifyMerged) {
+  async save(base, next, message, verifyMerged, { background = false } = {}) {
     if (this.#busy) throw new Error('正在读写数据，请稍后重试。');
     const state = this.#state;
     if (!state) throw new Error('请先加载私有仓库。');
@@ -515,8 +581,10 @@ export class GitHubStore {
     [base, next] = structuredClone([base, next]);
     this.#checkEdit(base, next, state.data.value);
     const effective = withSystem(state.config.value, state.data.value);
-    validateData(effective, base);
-    validateData(effective, next);
+    if (!background) {
+      validateData(effective, base);
+      validateData(effective, next);
+    }
     this.#busy = true;
     try {
       let remote = state.data;
@@ -532,14 +600,15 @@ export class GitHubStore {
           this.#checkEdit(base, next, remote.value);
         }
         // 编辑开始时的 base 可能早于最近的轮询版本，即使首次提交也必须三方合并。
-        const data = mergeData(base, next, remote.value);
+        const job = { config: effective, base, next, remote: remote.value };
+        const { data, content, matchesNext } = background
+          ? await prepareInBackground(job, this.#abort.signal) : prepareWrite(job, false);
         verifyMerged?.(data);
-        validateData(effective, data);
         let sha = remote.sha;
-        if (!same(data, remote.value)) {
+        if (content !== null) {
           try {
             const result = await this.#request(`/contents/${this.#path}`, {
-              message, content: encode(data), sha, branch: repo.branch,
+              message, content, sha, branch: repo.branch,
             });
             sha = result?.content?.sha;
             if (!isSha(sha)) throw new Error('未能确认提交后的版本，请重新加载并核对。');
@@ -550,7 +619,9 @@ export class GitHubStore {
         }
         if (!this.#token) throw new Error('已断开连接，请重新登录。');
         this.#state = { repo, config, data: { value: data, sha } };
-        return { data: structuredClone(data) };
+        const result = { data: structuredClone(data) };
+        if (matchesNext) result.matchesNext = true;
+        return result;
       }
     } finally {
       this.#busy = false;

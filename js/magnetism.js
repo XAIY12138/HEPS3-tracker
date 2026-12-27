@@ -1,4 +1,4 @@
-import {parseCp2kText} from './cp2k.js?v=11'
+import {parseCp2kText} from './cp2k.js?v=12'
 
 // CP2K 以 6 位小数打印 Mulliken，以 3 位小数打印 Hirshfeld。
 // 自旋布居保留符号，同一元素的不同 KIND 汇总到一起。
