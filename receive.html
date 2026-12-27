@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; connect-src 'none'">
-<title>接收工作站目录 · HEPS₃</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; connect-src http://127.0.0.1:19786/heps3/receive-v2">
+<title>接收工作站数据 · HEPS₃</title>
 <link rel="icon" type="image/svg+xml" href="./logo.svg">
-<link rel="stylesheet" href="./style.css?v=10">
-<script type="module" src="./js/receive.js?v=10"></script>
+<link rel="stylesheet" href="./style.css?v=11">
+<script type="module" src="./js/receive.js?v=11"></script>
 <style>
 [hidden]{display:none!important}
 body{padding:clamp(24px,8vh,100px) 16px}
@@ -44,7 +44,7 @@ body{padding:clamp(24px,8vh,100px) 16px}
         <dt>任务类型</dt><dd id="stage"></dd>
         <dt>所在目录</dt><dd id="directory"></dd>
       </dl>
-      <p>本次确认后，同一工作站账号在本次启动期间可自动接收，最长 24 小时。重启工作站后请重新核对。</p>
+      <p id="pairNote">本次确认后，同一工作站账号在本次启动期间可自动接收，最长 24 小时。重启工作站后请重新核对。</p>
     </div>
     <div class="actions">
       <button type="button" id="cancel" class="btn" hidden>拒绝接收</button>
@@ -52,7 +52,7 @@ body{padding:clamp(24px,8vh,100px) 16px}
       <a href="./" class="btn primary" id="tracker" hidden>打开计算追踪</a>
     </div>
   </section>
-  <p class="privacy">待同步目录仅暂存在当前浏览器，最多保留 7 天。同步成功后会清除对应记录。</p>
+  <p class="privacy">待同步文件和目录仅暂存在当前浏览器，最多保留 7 天。同步成功后会清除对应记录。</p>
   <noscript>请启用 JavaScript 后在工作站重新传输。</noscript>
 </main>
 </body>

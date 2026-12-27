@@ -135,19 +135,22 @@ dialog[open]{display:flex;flex-direction:column}
 .row-actions .remove{color:var(--neg)}
 .remove-dialog .btn.primary{background:#bd373b;border-color:#bd373b}
 .remove-dialog .btn.primary:hover:enabled{background:#a72930;border-color:#a72930}
-dialog.quick-done{position:fixed;inset:auto;margin:0;top:clamp(8px,var(--menu-y),100dvh - 100px);left:clamp(8px,var(--menu-x),100vw - 246px);width:min(238px,100vw - 16px);max-height:calc(100dvh - max(var(--menu-y),8px) - 8px);border:1px solid var(--edge);border-radius:12px;box-shadow:0 6px 28px #0f253229,0 2px 6px #0f253211}
-dialog.quick-done.above{top:auto;bottom:max(8px,100dvh - var(--menu-y));max-height:calc(var(--menu-y) - 8px)}
-dialog.quick-done::backdrop{background:transparent;backdrop-filter:none}
-.quick-done .modal-head{padding:6px 6px 5px 12px;gap:5px;border:0}
-.quick-done .modal-head h2{font-size:12px;font-weight:550;color:var(--muted);overflow-wrap:anywhere}
-.quick-done .modal-head .icon{width:26px;height:26px}
-.quick-done .modal-head .svg{width:16px;height:16px}
-.quick-done .modal-body,.quick-done .modal-end [data-close]{display:none}
-.quick-done .modal-end{padding:0 7px 7px;border:0}
-.quick-done #message:not(:empty){padding:6px 12px 10px}
-.quick-done .btn.primary{width:100%;justify-content:flex-start;padding-inline:10px;border:none;height:36px;border-radius:7px;color:var(--deep);background:var(--tint);box-shadow:none}
-.quick-done .btn.primary:hover:enabled{background:#087d70;color:white}
-.quick-done .btn.primary .svg{stroke-width:2.6}
+dialog.quick-status{position:fixed;inset:auto;margin:0;top:max(8px,var(--menu-y));left:clamp(8px,var(--menu-x),100vw - 246px);width:min(238px,100vw - 16px);max-height:calc(100dvh - max(var(--menu-y),8px) - 8px);border:1px solid var(--edge);border-radius:12px;box-shadow:0 6px 28px #0f253229,0 2px 6px #0f253211}
+dialog.quick-status.above{top:auto;bottom:max(8px,100dvh - var(--menu-y));max-height:calc(var(--menu-y) - 8px)}
+dialog.quick-status::backdrop{background:transparent;backdrop-filter:none}
+.quick-status .modal-head{padding:6px 6px 5px 12px;gap:5px;border:0}
+.quick-status .modal-head h2{font-size:12px;font-weight:550;color:var(--muted);overflow-wrap:anywhere}
+.quick-status .modal-head .icon{width:26px;height:26px}
+.quick-status .modal-head .svg{width:16px;height:16px}
+.quick-status .modal-end{display:none}
+.quick-status .modal-body{display:grid;gap:2px;padding:0 7px 7px}
+.quick-status #message:not(:empty){padding:6px 12px 10px}
+.status-choice{display:flex;align-items:center;gap:10px;width:100%;padding:8px 12px;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.status-choice .svg{margin-left:auto}
+.status-choice[aria-pressed=true],.status-choice:focus-visible{background:var(--tint);color:var(--deep);font-weight:650}
+.status-choice:hover:enabled{color:white;background:#087d70}
+.status-choice[aria-busy=true]::after{content:"保存中…";margin-left:auto;font-size:12px}
+.status-choice:disabled{opacity:.5;cursor:default}
 .file-hover:after{content:"松开以导入组分、.out 或 .dos";position:fixed;inset:14px;pointer-events:none;display:grid;place-items:center;font-size:clamp(18px,3vw,28px);font-weight:650;background:color-mix(in srgb,var(--paper) 92%,transparent);border:2px dashed var(--accent);border-radius:18px;color:var(--deep);z-index:50}
 #importList .warn,.dos-output .warn{color:var(--neg)}
 #importList .row-between p,.dos-output p{min-width:0;overflow-wrap:anywhere}
@@ -294,3 +297,8 @@ dialog.batch-results{width:min(930px,96vw)}
 .relay-dialog code{font-size:13px;display:block;overflow-wrap:anywhere;background:var(--wash);padding:8px 10px;border-radius:6px;margin:8px 0}
 .relay-dialog [data-forget]{font-size:12px;color:var(--muted)}
 @media(max-width:1200px){#intro .actions{justify-content:flex-start}}
+
+.relay-output{line-height:1.6;overflow-wrap:anywhere;margin:8px 0;font-size:14px}
+.relay-output b{color:var(--deep)}
+#restartCount{border-radius:6px;min-width:22px;padding:0 5px;color:var(--deep);background:var(--tint);font-size:12px}
+#restartSync{height:36px}

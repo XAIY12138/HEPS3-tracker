@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com http://127.0.0.1:19786/heps3/receive-v2; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>HEPS₃ · 计算追踪</title>
 <link href="./logo.svg" rel="icon">
-<link rel="stylesheet" href="./style.css?v=10">
-<script type="module" src="./js/app.js?v=10"></script>
+<link rel="stylesheet" href="./style.css?v=11">
+<script type="module" src="./js/app.js?v=11"></script>
 </head>
 <body>
 <header><div class="shell bar">
@@ -40,6 +40,8 @@
 <section hidden id="workshop" aria-label="晶格工坊">
   <div class="shell workshop-bar">
     <span id="workshopBatch"></span>
+    <button class="btn primary" id="restartSync" disabled title="接收优化重启文件并批量生成 HSE_DOS 输入"><span>同步数据</span><b id="restartCount" hidden></b></button>
+    <button class="link" id="manageRestarts">管理暂存</button>
     <span class="muted" id="workshopNote"></span>
     <a href="#top" class="link">返回总览 ↗</a>
   </div>

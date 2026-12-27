@@ -1183,6 +1183,27 @@ const libraryLabel=()=>meta.paths.some(p=>/[/\\]/.test(p))?'自选路径':'相�
 window.addEventListener('message',event=>{
  if(event.source!==parent||event.origin!==location.origin||event.data?.type!=='heps3:link'||!event.ports[0])return;
  channel?.close();channel=event.ports[0];
+ const port=channel;
+ port.onmessage=async({data})=>{
+   if(data?.type!=='heps3:restarts'||!Array.isArray(data.items)||!data.items.length||
+      data.items.length>256||typeof data.batch!=='string'||port!==channel)return;
+   const successful=[];
+   try{
+     if(busy||modal.open)throw Error('请先完成当前操作，再同步重启文件');
+     for(const item of data.items){
+       if(!(item?.file instanceof File)||!/-1\.restart$/i.test(item.file.name)||
+          !/^\d+(?:\.\d+)?$/.test(item.id)||typeof item.nonce!=='string')throw Error('重启文件信息无效');
+     }
+     const existing=new Set((opt?stages[0].queue:queue).filter(f=>f.result&&f.relayNonce).map(f=>f.relayNonce));
+     const incoming=data.items.filter(e=>!existing.has(e.nonce));
+     const converted=incoming.length?await addFiles(incoming.map(e=>e.file),incoming):[];
+     for(const file of converted||[])if(file.result)existing.add(file.relayNonce);
+     for(const item of data.items)if(existing.has(item.nonce))successful.push(item.nonce);
+     if(!incoming.length)switchMode(false);
+   }catch(e){note(e.message)}
+   if(port===channel)port.postMessage({type:'heps3:converted',batch:data.batch,successful});
+ };
+ port.postMessage({type:'heps3:ready'});
 });
 function registration(file){
  const r=file.result.report;
@@ -1192,7 +1213,7 @@ function registration(file){
    const el=r.kind_elements[kind];
    if(el!=='P'&&el!=='S')counts[el]=(counts[el]||0)+n;
  }
- return {id:opt?parse(file.name):parse(r.source_project)||parse(file.name),
+ return {id:opt?parse(file.name):parse(r.source_project)||parse(file.name)||file.relayId||'',
    counts,stage:opt?'d3bj_600Ry':'hse_dos',input:file.out,cluster,
    multiplicity:String(r.multiplicity),seeded:opt&&seeded};
 }
@@ -1273,6 +1294,10 @@ function options(opts){
 function process(file,opts=file.opts){
  if(file.readError)throw Error(file.readError);
  const result=opt?optimize(file.source,activeText,file.name,{...opts,seeded}):convert(file.source,activeText,options(opts));
+ if(file.relayId){
+   const projectId=/^(?:HEPS3[_-])?(\d+(?:[.p]\d+)?)(?=[_+-]|$)/i.exec(result.report.source_project||'')?.[1].replace(/p/i,'.');
+   if(projectId&&projectId!==file.relayId)throw Error('重启文件内的项目编号与传输编号不符，暂存已保留');
+ }
  const name=opts.filename||result.report.project+'.inp';
  result.name=/\.inp$/i.test(name)?name:name+'.inp';
  if(!result.name.slice(0,-4).trim()||/[\\/:*?"<>|\x00-\x1f]/.test(result.name)||/^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(result.name))
@@ -1543,7 +1568,7 @@ async function read(file){
  let data=await file.arrayBuffer();
  try{return new TextDecoder('utf-8',{fatal:true}).decode(data)}catch{throw Error('无法按 UTF-8 文本读取，请检查文件格式')}
 }
-async function addFiles(files){
+async function addFiles(files,incoming=[]){
  if(!files.length||busy)return;
  busy=true;for(const id of ['browse','modeOpt','modeHse','clear','paths','inspect','swap','spinDefault','spinSeed'])$(id).disabled=true;
  try{
@@ -1557,16 +1582,22 @@ async function addFiles(files){
   if(hasVasp||hasRestart)switchMode(hasVasp);
   if(queue.length+files.length>256||files.reduce((n,f)=>n+f.size,0)+queue.reduce((n,f)=>n+f.source.length,0)>128*1024*1024)
    throw Error('请分批转换，当前页面一次最多处理 256 份、共 128 MiB 文本。');
+  const added=[];
   for(const f of files){
-   const item={name:f.name,opts:{},source:''};
+   const relay=incoming[added.length];
+   const item={name:f.name,opts:{},source:'',relayId:relay?.id,relayNonce:relay?.nonce};
+   added.push(item);
    try{
     if(/\.(?:wfn|out|zip|gz|exe|pdf)$/i.test(f.name))throw Error(opt?'需要原始 .vasp 文件':'需要 CP2K 的文本 .restart 文件');
     item.source=await read(f);
    }catch(e){item.readError=e.message}
-   update(item);queue.push(item);
+   update(item);
+   const previous=relay?queue.findIndex(x=>x.relayNonce===relay.nonce):-1;
+   if(previous>=0)queue[previous]=item;else queue.push(item);
   }
   render();
   if(queue.length>1)$('results').scrollIntoView({block:'nearest'});
+  return added;
  }catch(e){
   pop('文件未导入');body.append(node('p','err',e.message),node('p','','当前模板及已有结果保持不变。'));
   actions(button('关闭','small',()=>modal.close()),button('选择模板','small green',()=>$('template').click()));
