@@ -1,7 +1,7 @@
-import {createParser} from './cp2k.js?v=9'
-import {createMagneticParser,validateMagnetism} from './magnetism.js?v=9'
-import {isPure,rowSites} from './systems.js?v=9'
-import {dosId} from './dos.js?v=9'
+import {createParser} from './cp2k.js?v=10'
+import {createMagneticParser,validateMagnetism} from './magnetism.js?v=10'
+import {isPure,rowSites} from './systems.js?v=10'
+import {dosId} from './dos.js?v=10'
 
 // 编号是字符串，保留末尾 0。旧文件允许 HEPS3_123p4567 前缀。
 const prefixPattern=/^(?:HEPS3[_-])?(\d+(?:[p.]\d+)?)(?=[_+-]|\.(?:dos|out|inp|vasp|restart)$|$)/i

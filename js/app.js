@@ -1,16 +1,17 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=9'
-import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=9'
-import {registerInputs} from './register.js?v=9'
-import {demo} from './demo.js?v=9'
-import {icon} from './icons.js?v=9'
-import {GitHubStore} from './github.js?v=9'
-import {editRow} from './editor.js?v=9'
-import {importCompositions,importResults} from './imports.js?v=9'
-import {importGaps} from './gaps.js?v=9'
-import {audit,addTask,locations} from './tasks.js?v=9'
-import {boardRepo,boardStore} from './board.js?v=9'
-import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=9'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=10'
+import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=10'
+import {registerInputs} from './register.js?v=10'
+import {demo} from './demo.js?v=10'
+import {directoryBadge,watchDirectoryInbox,directoryDialog,verifySync} from './relay-sync.js?v=10'
+import {icon} from './icons.js?v=10'
+import {GitHubStore} from './github.js?v=10'
+import {editRow} from './editor.js?v=10'
+import {importCompositions,importResults} from './imports.js?v=10'
+import {importGaps} from './gaps.js?v=10'
+import {audit,addTask,locations} from './tasks.js?v=10'
+import {boardRepo,boardStore} from './board.js?v=10'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=10'
 
 let snapshot,state,axis,metric,store,mode,filtered=[],f,timer,saving=false
 const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
@@ -22,6 +23,7 @@ const archived=()=>!!state.data.system?.archived
 const locked=()=>archived()||!!store?.legacy
 let actor='',nickname='',writable=false,checkedAt=0,checking=null,pending=null,publicRepo=''
 const dialog=$('#dialog')
+watchDirectoryInbox()
 const localKey=document.querySelector('meta[name=local-session]')?.content
 function localStore(key=''){
  let systems=[]
@@ -172,6 +174,7 @@ function render(){
  $('#intro').innerHTML=`<div><div class="hero-title"><h1>计算总览</h1><span class="tag">${mode==='demo'?'虚构演示 · 只读':mode==='board'?'公开进度 · 只读':mode==='local'?'仅本机':writable?'共享任务':'私有库 · 只读'}</span></div>
  <p class="muted">${isPure(c)?'单金属 MPS₃ · 各结构按实际位点数记录':c.elements.join(' · ')+'<span> / </span>'+c.metalSites+' 个金属位点'}<span> / </span>${c.stages.length} 个阶段</p></div>
  <div class="action-stack"><div class="actions">
+ <button id="directorySync" class="btn" title="从同一浏览器的工作站暂存中同步计算目录">${icon('refresh')}同步数据<span class="tag" id="directoryCount" hidden></span></button>
  <button id="batchResults" class="btn" title="混合拖入 .out 与 .dos，按编号批量录入结果">${icon('import')}批量录入</button>
  <button id="gaps" class="btn" title="拖入 CP2K curve.dos，预览总态密度曲线">${icon('curve')}带隙与总 DOS</button>
  <button id="export" class="btn">${icon('export')}导出 CSV</button>
@@ -181,6 +184,7 @@ function render(){
  ${limited?'':`<button class="link" id="me" title="${mode==='local'?'设置本机署名':'当前 GitHub 账号'}">${icon('person',14)}${h(actor||'设置署名')}</button>`}
  <span id="sync" role="status"></span><button id="refresh" class="link" title="刷新数据" aria-label="刷新数据">${icon('refresh',14)}</button></div>`:''}</div>`
  syncLabel()
+ directoryBadge()
  $('#filters').innerHTML=filterOptions(c,f,rows,mode)
  $('#query').placeholder=limited?'搜索组分编号或元素':'编号、负责人、节点或路径'
  $('#query').setAttribute('aria-label',$('#query').placeholder)
@@ -312,7 +316,8 @@ frame.addEventListener('load',connectWorkshop)
 
 function resumeImport(intent,files){
  if(!intent||!writable)return
- if(intent==='add')createTask()
+ if(intent==='directory')setTimeout(openDirectorySync,0)
+ else if(intent==='add')createTask()
  else if(intent==='results')openResults(files)
  else importRows(files)
 }
@@ -348,13 +353,17 @@ function source(intent='',files=[]){
    }catch(err){report(err.message)}finally{e.target.disabled=false}
  }
 }
-async function commit(next,message,name=actor){
+async function commit(next,message,name=actor,verify){
  if(!writable||locked())throw Error('当前数据源只读。')
  const client=store
  const changed=storedWorkflowData(snapshot,state,audit(state.config,state.data,next,name||'本机'))
  if(/(?:github_pat_|gh[pousr]_)[a-zA-Z0-9_]{20,}/.test(JSON.stringify(changed)))
    throw Error('检测到疑似 GitHub 令牌，已停止保存。请检查浏览器是否误填了登录信息。')
- const result=await client.save(snapshot.data,changed,message)
+ const result=await client.save(snapshot.data,changed,message,verify)
+ if(verify){
+   if(store!==client)throw Error('数据源已切换，请重新核对，暂存已保留。')
+   verify(result.data)
+ }
  if(store!==client)return
  if(mode==='local')actor=nickname=name
  pending=null;checkedAt=Date.now()
@@ -444,6 +453,42 @@ function importRows(files=[]){
    reset();draw()
  }})
 }
+let readingInbox=false
+async function openDirectorySync(){
+ if(!store||mode==='board')return source('directory')
+ if(locked()||!writable)return notify('当前体系只读，请切换至可写体系后再同步。')
+ if(readingInbox||saving||switching||dialog.open)return
+ const client=store,initial=state
+ const button=$('#directorySync')
+ readingInbox=true
+ button.disabled=true
+ try{
+   // Always recheck the active system before offering to clear already-saved rows.
+   const value=await client.load()
+   if(client!==store||initial!==state||dialog.open||switching||saving)return
+   applySnapshot(value)
+   if(!writable||locked())return notify('当前体系已封存，暂存记录已保留。')
+   const original=state
+   const valid=(confirming=false)=>client===store&&original===state&&!pending&&!switching&&writable&&!locked()&&
+     (confirming?dialog.open&&saving:!dialog.open&&!saving)
+   await directoryDialog({state,modal,notify,report,valid,
+     multiple:!systems.length||systems.filter(s=>!s.legacyBatch).length>1,
+     save:async(next,changed,selected)=>{
+       if(!valid(true))throw Error('任务已变化，请重新打开同步数据。')
+       if(changed){
+         await commit(next,'sync '+changed+' calculation directories',actor,
+           data=>verifySync({config:original.config,data},selected))
+       }else{
+         const latest=await client.load()
+         if(!valid(true))throw Error('数据源已变化，请重新核对。')
+         verifySync(latest,selected)
+         dialog.close()
+         applySnapshot(latest)
+       }
+     }})
+ }catch(e){notify(e.message||'无法读取任务，暂存记录已保留。')}
+ finally{readingInbox=false;button.disabled=false}
+}
 function openResults(files=[]){
  if(locked())return notify('当前体系已封存或只读，不能录入结果。')
  if(!writable){source('results',files);return}
@@ -521,6 +566,7 @@ document.addEventListener('click',async e=>{
    case 'refresh':await refresh(true);break
    case 'add':createTask();break
    case 'me':signature();break
+   case 'directorySync':await openDirectorySync();break
    case 'batchResults':openResults();break
    case 'gaps':openGaps();break
    case 'import':importRows();break

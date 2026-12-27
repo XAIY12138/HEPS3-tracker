@@ -1,5 +1,5 @@
-import { validateData, inheritsCellClaim } from './model.js?v=9';
-import { systemKey, withSystem, makeSystem, pureSystem, isPure, parseElements, sameElements } from './systems.js?v=9';
+import { validateData, inheritsCellClaim } from './model.js?v=10';
+import { systemKey, withSystem, makeSystem, pureSystem, isPure, parseElements, sameElements } from './systems.js?v=10';
 
 const CONFIG = 'data/config.json';
 const isSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value);
@@ -507,7 +507,7 @@ export class GitHubStore {
     if (!same(base.system, next.system)) throw new Error('保存记录不能修改体系或封存信息。');
   }
 
-  async save(base, next, message) {
+  async save(base, next, message, verifyMerged) {
     if (this.#busy) throw new Error('正在读写数据，请稍后重试。');
     const state = this.#state;
     if (!state) throw new Error('请先加载私有仓库。');
@@ -533,6 +533,7 @@ export class GitHubStore {
         }
         // 编辑开始时的 base 可能早于最近的轮询版本，即使首次提交也必须三方合并。
         const data = mergeData(base, next, remote.value);
+        verifyMerged?.(data);
         validateData(effective, data);
         let sha = remote.sha;
         if (!same(data, remote.value)) {
