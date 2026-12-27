@@ -1,8 +1,8 @@
-import {identifyOutput,checkComposition} from './outputs.js?v=8'
-import {readDos,applyGaps,makeDosPlot,plotSeries} from './dos.js?v=8'
-import {escapeHTML as h} from './model.js?v=8'
-import {icon} from './icons.js?v=8'
-import {$,options} from './views.js?v=8'
+import {identifyOutput,checkComposition} from './outputs.js?v=9'
+import {readDos,applyGaps,makeDosPlot,plotSeries} from './dos.js?v=9'
+import {escapeHTML as h} from './model.js?v=9'
+import {icon} from './icons.js?v=9'
+import {$,options} from './views.js?v=9'
 
 const round=v=>Number(v.toFixed(3))
 function chooser(container,multiple,read){
@@ -320,7 +320,7 @@ export function importGaps({state:{config,data},modal,report,files=[],commit}){
          const suggested=config.stages.find(s=>s.key==='hse_dos')?.key||''
          const target=document.createElement('div')
          target.innerHTML=`<div class="formgrid pad-top"><label class="field">组分<select class="id">${options([['','选择组分'],...data.compositions.map(r=>[r.id,r.id])],row?.id||'')}</select></label>
-         <label class="field">阶段<select class="stage">${options([['','选择阶段'],...config.stages.map(s=>[s.key,s.label])],suggested)}</select></label></div>
+         <label class="field">阶段<select class="stage" disabled>${options([[suggested,suggested?'HSE DOS':'无 HSE DOS 阶段']],suggested)}</select></label></div>
          <p class="warn"></p>
          <label class="flex pad-top"><input type="checkbox" class="save-dos"><span class="dos-text"></span></label>
          <label class="flex pad-top"><input type="checkbox" class="save-gap"><span class="gap-text"></span></label>`

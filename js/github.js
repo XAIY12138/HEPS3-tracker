@@ -1,5 +1,5 @@
-import { validateData, inheritsCellClaim } from './model.js?v=8';
-import { systemKey, withSystem, makeSystem, pureSystem, isPure, parseElements, sameElements } from './systems.js?v=8';
+import { validateData, inheritsCellClaim } from './model.js?v=9';
+import { systemKey, withSystem, makeSystem, pureSystem, isPure, parseElements, sameElements } from './systems.js?v=9';
 
 const CONFIG = 'data/config.json';
 const isSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value);
@@ -89,6 +89,9 @@ function mergeFields(base, local, remote, path, kind) {
     // 曲线和能量参考必须来自同一份记录，不能把两个版本逐字段拼合。
     if (!same(l.dos, b.dos) && !same(r.dos, b.dos) && !same(l.dos, r.dos)) {
       throw new Error(`${path} 的总 DOS 已被同时修改，未提交。请刷新并核对曲线。`);
+    }
+    if (!same(l.magnetism, b.magnetism) && !same(r.magnetism, b.magnetism) && !same(l.magnetism, r.magnetism)) {
+      throw new Error(`${path} 的磁矩表已被同时修改，未提交。请刷新后核对磁矩。`);
     }
     if ((l.owner !== b.owner && !same(r, b)) || (r.owner !== b.owner && !same(l, b))) {
       throw new Error(`${path} 负责人变更与另一项操作冲突，未提交。请重新加载并核对认领情况。`);

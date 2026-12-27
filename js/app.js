@@ -1,17 +1,16 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=8'
-import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=8'
-import {identifyOutput,checkComposition} from './outputs.js?v=8'
-import {registerInputs} from './register.js?v=8'
-import {demo} from './demo.js?v=8'
-import {icon} from './icons.js?v=8'
-import {GitHubStore} from './github.js?v=8'
-import {editRow} from './editor.js?v=8'
-import {importCompositions} from './imports.js?v=8'
-import {importGaps} from './gaps.js?v=8'
-import {audit,addTask,locations} from './tasks.js?v=8'
-import {boardRepo,boardStore} from './board.js?v=8'
-import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=8'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=9'
+import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=9'
+import {registerInputs} from './register.js?v=9'
+import {demo} from './demo.js?v=9'
+import {icon} from './icons.js?v=9'
+import {GitHubStore} from './github.js?v=9'
+import {editRow} from './editor.js?v=9'
+import {importCompositions,importResults} from './imports.js?v=9'
+import {importGaps} from './gaps.js?v=9'
+import {audit,addTask,locations} from './tasks.js?v=9'
+import {boardRepo,boardStore} from './board.js?v=9'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=9'
 
 let snapshot,state,axis,metric,store,mode,filtered=[],f,timer,saving=false
 const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
@@ -173,6 +172,7 @@ function render(){
  $('#intro').innerHTML=`<div><div class="hero-title"><h1>计算总览</h1><span class="tag">${mode==='demo'?'虚构演示 · 只读':mode==='board'?'公开进度 · 只读':mode==='local'?'仅本机':writable?'共享任务':'私有库 · 只读'}</span></div>
  <p class="muted">${isPure(c)?'单金属 MPS₃ · 各结构按实际位点数记录':c.elements.join(' · ')+'<span> / </span>'+c.metalSites+' 个金属位点'}<span> / </span>${c.stages.length} 个阶段</p></div>
  <div class="action-stack"><div class="actions">
+ <button id="batchResults" class="btn" title="混合拖入 .out 与 .dos，按编号批量录入结果">${icon('import')}批量录入</button>
  <button id="gaps" class="btn" title="拖入 CP2K curve.dos，预览总态密度曲线">${icon('curve')}带隙与总 DOS</button>
  <button id="export" class="btn">${icon('export')}导出 CSV</button>
  ${mode==='board'?'':'<button id="import" class="btn" title="也可以直接拖入 .vasp 或 CSV 文件">'+icon('import')+'导入组分</button>'}
@@ -208,7 +208,7 @@ function renderSystems(){
  $('#workshopNote').textContent=locked()?'当前体系只读，可转换文件，不能登记。':writable?'文件仅在本机转换，确认后登记到 '+systemLabel(currentKey()):'可直接转换文件，连接可写的私有库后可登记'
  if(locked()){
    $('.hero-title .tag').textContent=archived()?'已封存 · 只读':'旧清单 · 只读'
-   for(const id of ['gaps','add','import'])$('#'+id)?.remove()
+   for(const id of ['batchResults','gaps','add','import'])$('#'+id)?.remove()
  }
 }
 function systemValue({key,legacyBatch}){return key+(legacyBatch?'#'+legacyBatch:'')}
@@ -310,11 +310,17 @@ function connectWorkshop(event){
 }
 frame.addEventListener('load',connectWorkshop)
 
+function resumeImport(intent,files){
+ if(!intent||!writable)return
+ if(intent==='add')createTask()
+ else if(intent==='results')openResults(files)
+ else importRows(files)
+}
 function source(intent='',files=[]){
  const useLocal=localKey&&mode!=='local'
  modal({title:'数据源',html:`<div class="row-between"><span class="flex">${icon(mode==='demo'?'db':'lock')}${sourceNames[mode]}</span>
  ${shared()?'<button class="link" id="exit">退出并清除令牌</button>':mode==='local'?'<button class="link" id="exit">切换至演示</button>':''}</div>
- <p class="form-note">${intent?'添加或导入任务需要连接可写的共享仓库，或在本机启动器中打开私有数据。':mode==='local'?'当前更改只写入本机独立数据目录，未自动上传。':'请两位成员连接同一私有仓库，各自使用自己的账号。'}</p>
+ <p class="form-note">${intent?'录入数据需要连接可写的共享仓库，或在本机启动器中打开私有数据。':mode==='local'?'当前更改只写入本机独立数据目录，未自动上传。':'请两位成员连接同一私有仓库，各自使用自己的账号。'}</p>
  ${useLocal?'<button class="btn pad-top" id="local">打开本机私有数据</button>':''}
  <hr class="line"><h3>连接 GitHub 私有数据仓库</h3>
  <label class="field pad-top">仓库名称<input autocomplete="off" id="repo" placeholder="owner/private-repository"></label>
@@ -328,7 +334,7 @@ function source(intent='',files=[]){
       const data=await client.load(),user=await client.identity()
       setSource('github',client,data,user);dialog.close()
       notify(user.writable?'已连接私有数据仓库':'此账号当前仅可查看')
-      if(intent&&writable)queueMicrotask(()=>intent==='add'?createTask():importRows(files))
+      queueMicrotask(()=>resumeImport(intent,files))
     }
     catch(e){client.clear();throw e}
  }})
@@ -338,7 +344,7 @@ function source(intent='',files=[]){
    try{
      e.target.disabled=true
      const value=await client.load()
-     if(e.target.isConnected&&dialog.open&&!saving){setSource('local',client,value);dialog.close();if(intent&&writable)intent==='add'?createTask():importRows(files)}
+     if(e.target.isConnected&&dialog.open&&!saving){setSource('local',client,value);dialog.close();resumeImport(intent,files)}
    }catch(err){report(err.message)}finally{e.target.disabled=false}
  }
 }
@@ -438,6 +444,16 @@ function importRows(files=[]){
    reset();draw()
  }})
 }
+function openResults(files=[]){
+ if(locked())return notify('当前体系已封存或只读，不能录入结果。')
+ if(!writable){source('results',files);return}
+ const original=state
+ importResults({state,modal,report,files,save:async(next,ids,count)=>{
+   if(state!==original||pending||locked())throw Error('当前体系或数据已变化，请刷新后重新核对。')
+   await commit(next,'batch results '+currentKey()+' '+ids.map(id=>'['+id+']').join(' '))
+   notify('已保存 '+ids.length+' 个组分的 '+count+' 份结果，计算状态未改变。')
+ }})
+}
 function openGaps(files=[]){
  importGaps({state,modal,report,files,commit:writable?commit:null})
 }
@@ -459,21 +475,10 @@ document.addEventListener('drop',e=>{
  if(locked())return notify('当前体系只读，不能导入文件。')
  const files=Array.from(e.dataTransfer.files)
  if(!files.length)return
- if(files.every(f=>/\.dos$/i.test(f.name)))openGaps(files)
- else if(files.every(f=>/\.(vasp|csv|txt|tsv)$/i.test(f.name)))importRows(files)
- else if(files.length===1&&/\.out$/i.test(files[0].name)){
-   if(!writable)return notify('请先打开可写的体系，再导入输出文件。')
-   const file=files[0]
-   try{
-     const {id,stage}=identifyOutput(file.name)
-     if(!id||!stage)return notify('文件名缺少编号或阶段，请打开对应阶段再拖入文件。')
-     const row=state.data.compositions.find(r=>r.id===id)
-     if(!row||!Object.hasOwn(row.stages,stage))return notify('当前体系找不到对应组分或阶段，请核对清单。')
-     checkComposition(file.name,row,state.config)
-     openRow(id,stage,file)
-   }catch(e){notify(e.message)}
- }
- else notify('请一次拖入一份 .out，或分开拖入组分文件和带隙文件。')
+ if(files.every(f=>/\.(vasp|csv|txt|tsv)$/i.test(f.name)))importRows(files)
+ else if(!writable&&files.every(f=>/\.dos$/i.test(f.name)))openGaps(files)
+ else if(files.some(f=>/\.(out|dos)$/i.test(f.name)))openResults(files)
+ else notify('请拖入 .out、.dos，或另行导入结构文件和组分表格。')
 })
 function exportRows(){
  modal({title:'导出 CSV',html:`<p>导出当前筛选的 ${filtered.length} 个组分，包含各阶段的状态、计算时间（小时）和结果。</p>
@@ -516,6 +521,7 @@ document.addEventListener('click',async e=>{
    case 'refresh':await refresh(true);break
    case 'add':createTask();break
    case 'me':signature();break
+   case 'batchResults':openResults();break
    case 'gaps':openGaps();break
    case 'import':importRows();break
    case 'export':exportRows();break

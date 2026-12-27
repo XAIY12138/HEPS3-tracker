@@ -1,9 +1,9 @@
 
-import {escapeHTML as h,overall,nextStage,gap,formatDuration,activeClusters,clusterName} from './model.js?v=8'
-import {icon} from './icons.js?v=8'
-import {isPure,rowSites} from './systems.js?v=8'
-import {absoluteMoment} from './magnetism.js?v=8'
-import {batchLabel} from './allbatches.js?v=8'
+import {escapeHTML as h,overall,nextStage,gap,formatDuration,activeClusters,clusterName} from './model.js?v=9'
+import {icon} from './icons.js?v=9'
+import {isPure,rowSites} from './systems.js?v=9'
+import {absoluteMoment} from './magnetism.js?v=9'
+import {batchLabel} from './allbatches.js?v=9'
 const hasBatch=r=>Number.isSafeInteger(r.batch)&&r.batch>0
 const batchAttr=r=>hasBatch(r)?' data-batch="'+r.batch+'"':''
 const batchPrefix=r=>hasBatch(r)?batchLabel(r.batch)+' · ':''
@@ -95,10 +95,10 @@ export function renderTable(c,rows,f,axis,mode,writable=false){
  <td title="${fractions(r,c)}"><span class="formula">${chemistry(r,c)}</span><small>${isPure(c)?rowSites(r,c)+' 个金属位点':axis+' 摩尔分数 '+((r.counts[axis]||0)/c.metalSites).toFixed(3)}</small></td>
  ${c.stages.map(({key,label})=>{
     const s=r.stages[key],status=c.statuses.find(t=>t.key===s.status),node=clusterName(c,s.cluster)
-    const quick=writable&&s.status==='claimed'
+    const quick=writable&&s.status==='claimed',isDos=key==='hse_dos'
     const tip=quick?' · 右键标记为已完成':''
     const nodeLine=node?'<small class="node-name">'+h(node)+'</small>':''
-    return `<td data-id="${r.id}"${batchAttr(r)} data-stage="${key}"><button class="pill" data-id="${r.id}"${batchAttr(r)} data-stage="${key}" ${quick?'aria-haspopup="dialog" aria-keyshortcuts="Shift+F10"':''} title="${batchPrefix(r)}${h(label)} · ${h(node||'未指定集群')} · ${h(formatDuration(s.durationSeconds))}${tip}" style="--tone:${status.color||'#64748b'}">${s.status==='done'?icon('check',13):'<i class="dot"></i>'}${h(status.label)}</button>${byline(s.owner)}${nodeLine}${elapsed(s.durationSeconds)}${s.dos?'<small class="spin-total">'+icon('curve',13)+' 总 DOS</small>':''}${s.magnetism?`<small class="spin-total" title="${h(s.magnetism.method)} 总磁矩">${Number(s.magnetism.total.toFixed(6))} μB</small>`:''}</td>`
+    return `<td data-id="${r.id}"${batchAttr(r)} data-stage="${key}"><button class="pill" data-id="${r.id}"${batchAttr(r)} data-stage="${key}" ${quick?'aria-haspopup="dialog" aria-keyshortcuts="Shift+F10"':''} title="${batchPrefix(r)}${h(label)} · ${h(node||'未指定集群')}${isDos?'':' · '+h(formatDuration(s.durationSeconds))}${tip}" style="--tone:${status.color||'#64748b'}">${s.status==='done'?icon('check',13):'<i class="dot"></i>'}${h(status.label)}</button>${byline(s.owner)}${nodeLine}${isDos?'':elapsed(s.durationSeconds)}${s.dos?'<small class="spin-total">'+icon('curve',13)+' 总 DOS</small>':''}${!isDos&&s.magnetism?`<small class="spin-total" title="${h(s.magnetism.method)} 总磁矩">${Number(s.magnetism.total.toFixed(6))} μB</small>`:''}</td>`
  }).join('')}
  <td>${gap(r,c)!=null?'<span class="gapval">'+gap(r,c)+'</span>':'<span class="dash">—</span>'}</td>
  ${mode==='board'?'':`<td class="muted" title="${h(r.updatedAt)}">${dateText(r.updatedAt)}${byline(r.updatedBy)}</td>`}

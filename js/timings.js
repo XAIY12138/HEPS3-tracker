@@ -1,6 +1,6 @@
-import {readOutput,identifyOutput,checkComposition,checkMagneticCounts} from './outputs.js?v=8'
-import {icon} from './icons.js?v=8'
-import {durationHours,formatDuration} from './model.js?v=8'
+import {readOutput,identifyOutput,checkComposition,checkMagneticCounts} from './outputs.js?v=9'
+import {icon} from './icons.js?v=9'
+import {durationHours,formatDuration} from './model.js?v=9'
 
 // Filename hints only. Do not infer calculation status or fold restarts together.
 export function suggest(name,config,data){
@@ -60,7 +60,7 @@ export function stageTiming(box,id,stage,field,row,config,onMoments){
    try{
      if(files.length!==1)throw Error('请一次拖入一份 .out 文件。')
      checkComposition(files[0].name,row,config)
-     const {seconds,incomplete,magnetism}=await readOutput(files[0],id,stage.key)
+     const {seconds,incomplete,magnetism}=await readOutput(files[0],id,stage.key,{optimizationOnly:true})
      if(ticket!==serial||!box.isConnected||!field.isConnected||box.closest('[inert]'))return
      const note=document.createElement('p')
      note.className='hint'
@@ -79,7 +79,8 @@ export function stageTiming(box,id,stage,field,row,config,onMoments){
        finally{applying=false}
      }
      const choose=seconds.length>1||incomplete
-     message(files[0].name+(incomplete?' · 有未配对的时间标记。':'')+(choose?' 请选择要录入的完整运行段。':''))
+     const hint=identifyOutput(files[0].name).stage==='hse_dos'?' · 文件名含 HSE DOS 标记，.out 只录入结构优化。':''
+     message(files[0].name+hint+(incomplete?' · 有未配对的时间标记。':'')+(choose?' 请选择要录入的完整运行段。':''))
      if(choose){
        const select=document.createElement('select')
        select.setAttribute('aria-label','选择完整运行段')

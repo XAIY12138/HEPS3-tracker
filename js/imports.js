@@ -1,8 +1,13 @@
-import {escapeHTML as h,parseCSV} from './model.js?v=8'
-import {isPure,rowSites} from './systems.js?v=8'
-import {newTask} from './tasks.js?v=8'
-import {$,chemistry} from './views.js?v=8'
-import {icon} from './icons.js?v=8'
+import {escapeHTML as h,parseCSV,durationHours,validateData} from './model.js?v=9'
+import {isPure,rowSites,systemKey,systemLabel} from './systems.js?v=9'
+import {newTask} from './tasks.js?v=9'
+import {$,chemistry} from './views.js?v=9'
+import {icon} from './icons.js?v=9'
+import {prefixId,readOptimization,checkComposition} from './outputs.js?v=9'
+import {makeDosPlot,readDos} from './dos.js?v=9'
+import {dosSvg} from './gaps.js?v=9'
+import {absoluteMoment} from './magnetism.js?v=9'
+import {renderMoments} from './moments.js?v=9'
 
 // Preserve the first filename field as text. The later fields describe the structure.
 const vaspId=name=>/\.vasp$/i.test(name)&&name.slice(0,-5).match(/^(\d+(?:[.p]\d+)?)(?:_|$)/i)
@@ -170,4 +175,295 @@ export function importCompositions({config,rows,modal,report,save,files=[]}){
  }
  if(files.length)append(files)
  else render()
+}
+
+// 计算结果只在当前体系中精确匹配。每份文件独立解析，原文及文件名不进入记录。
+const fieldsByStage={d3bj_600Ry:['durationSeconds','magnetism'],hse_dos:['gapEv','dos']}
+const resultKey=item=>item.id+'/'+item.stage
+const matchResult=(name,rows)=>{
+ const stage=/\.out$/i.test(name)?'d3bj_600Ry':/\.dos$/i.test(name)?'hse_dos':''
+ if(!stage)throw Error('仅接收 .out 和 .dos。结构请另行导入。')
+ const id=prefixId(name),row=rows.get(id)
+ if(!row)throw Error('当前体系找不到编号 '+id+'，请先核对体系或添加组分。')
+ if(!row.stages[stage])throw Error('该组分缺少对应阶段。')
+ return {id,stage,row}
+}
+
+export async function readBatchResult(file,config,rows){
+ const {id,stage,row}=matchResult(file.name,rows)
+ const values={},warnings=[]
+ let requiresReview=false
+ if(stage==='d3bj_600Ry'){
+   const opt=await readOptimization(file,row,config)
+   warnings.push(...opt.warnings)
+   requiresReview=!!opt.requiresReview
+   values.durationSeconds=opt.durationSeconds
+   if(opt.magnetism)values.magnetism=opt.magnetism
+ }else{
+   checkComposition(file.name,row,config)
+   const curve=await readDos(file)
+   if(curve.estimate)values.gapEv=curve.estimate.gapEv
+   else warnings.push('未识别到可靠带边，可单独保存曲线或手动填入带隙。')
+   try{
+     values.dos=makeDosPlot(curve)
+     if(values.dos.fermiEv===null)warnings.push('费米能级不明确，曲线沿用文件零点，不标虚线。')
+   }catch(error){
+     if(values.gapEv==null)throw error
+     warnings.push(error.message+' 仅可录入带隙。')
+   }
+ }
+ return {id,stage,values,warnings,requiresReview}
+}
+
+export function batchFieldState(record,key,value,requiresReview=false){
+ if(value==null)return 'missing'
+ if(record[key]==null)return requiresReview?'review':'new'
+ if(JSON.stringify(record[key])===JSON.stringify(value))return 'same'
+ return 'replace'
+}
+
+// 只复制受影响的行与阶段。相同编号的优化结果和 DOS 可以一次保存。
+export function applyBatchResults(config,data,changes){
+ if(data.system?.archived)throw Error('当前体系已封存，不能录入。')
+ if(!changes.length)throw Error('请先选择要录入的结果。')
+ const next=data.compositions.slice(),index=new Map(next.map((r,i)=>[r.id,i])),seen=new Set()
+ for(const change of changes){
+   const {id,stage,values}=change,allowed=fieldsByStage[stage]
+   const i=index.get(id),row=next[i]
+   if(!row||!Object.hasOwn(fieldsByStage,stage)||!row.stages[stage])throw Error('请核对编号和阶段。')
+   if(!values||!Object.keys(values).length||Object.entries(values).some(([key,v])=>!allowed.includes(key)||v==null))
+     throw Error('请核对 '+id+' 的录入字段。')
+   if(seen.has(resultKey(change)))throw Error(id+' 同一阶段只可选择一份文件。')
+   seen.add(resultKey(change))
+   next[i]={...row,stages:{...row.stages,[stage]:{...row.stages[stage],...values}}}
+ }
+ const result={...data,compositions:next}
+ validateData(config,result)
+ return result
+}
+
+const resultLabel=(key,v)=>{
+ if(key==='durationSeconds')return durationHours(v)+' 小时'
+ if(key==='magnetism')return '总磁矩 '+Number(v.total.toFixed(6))+' μB · ∑|mᵢ| '+Number(absoluteMoment(v).toFixed(6))+' μB'
+ return key==='dos'?'总 DOS 图':v+' eV'
+}
+
+export function importResults({state:{config,data},modal,report,files=[],save}){
+ const rows=new Map(data.compositions.map(row=>[row.id,row])),items=new Set(),queue=[]
+ let running=false
+ modal({title:'批量录入 · '+systemLabel(systemKey(config)),style:'wide batch-results',html:`
+ <div id="resultDrop" class="import-box"><div class="row-between">
+  <div><h3>将 .out 和 .dos 一起拖到这里</h3>
+  <p>按文件名开头的编号匹配当前体系，可多次拖入。原文件留在本机。</p></div>
+  <button type="button" class="btn" id="chooseResults">${icon('import')}选择文件</button>
+  <input type="file" accept=".out,.dos" multiple hidden id="resultInput">
+ </div></div>
+ <div class="route-pair">
+  <div><strong>.out</strong><span>D3(BJ) 优化</span><small>计算时间、磁矩</small></div>
+  <div><strong>.dos</strong><span>HSE DOS</span><small>估算带隙、总 DOS 图</small></div>
+ </div>
+ <p class="hint">仅自动勾选空缺项。替换已有值需手动勾选，保存不改变计算状态和磁序。</p>
+ <div id="resultTools" hidden><div class="row-between">
+  <strong role="status" id="resultStats"></strong>
+  <div class="flex"><button type="button" class="link" id="selectNew">只选空缺</button><button type="button" class="link" id="clearSelection">取消全选</button>
+  <label class="flex"><input type="checkbox" id="needsCheck">只看需核对</label></div>
+ </div><progress id="resultProgress" aria-label="文件读取进度"></progress></div>
+ <div id="resultList"></div>`,buttons:'<span class="hint" id="saveCount"></span><button class="btn" data-close>取消</button>',
+ confirm:'确认录入',onConfirm:async()=>{
+   if(running||queue.length)throw Error('文件仍在读取，请稍候。')
+   const changes=[]
+   for(const item of items){
+     if(!item.choices||item.duplicate)continue
+     const values={}
+     for(const [key,choice] of item.choices){
+       if(choice.box.checked&&!choice.box.disabled)values[key]=item.values[key]
+     }
+     if(Object.keys(values).length)changes.push({id:item.id,stage:item.stage,values})
+   }
+   const next=applyBatchResults(config,data,changes)
+   await save(next,[...new Set(changes.map(x=>x.id))],changes.length)
+ }})
+ const zone=$('#resultDrop'),body=zone.closest('.modal-body'),list=$('#resultList'),ok=$('#confirm')
+ const tools=$('#resultTools'),stats=$('#resultStats'),bar=$('#resultProgress'),check=$('#needsCheck')
+ const total=$('#saveCount'),input=$('#resultInput')
+ const alive=()=>list.isConnected&&list.closest('dialog')?.open
+ const selected=item=>item.choices&&[...item.choices.values()].some(c=>c.box.checked&&!c.box.disabled)
+ function summary(){
+   if(!alive())return
+   let loaded=0,attention=0,chosen=0,replaced=0
+   const ids=new Set()
+   for(const item of items){
+     if(item.done)loaded++
+     if(item.attention)attention++
+     const hidden=check.checked&&!item.attention
+     if(item.node.hidden!==hidden)item.node.hidden=hidden
+     if(!selected(item))continue
+     chosen++;ids.add(item.id)
+     for(const c of item.choices.values())if(c.box.checked&&c.state==='replace')replaced++
+   }
+   tools.hidden=items.size===0
+   bar.max=items.size||1;bar.value=loaded;bar.hidden=loaded===items.size
+   stats.textContent='已读 '+loaded+' / '+items.size+' 份 · 需核对 '+attention+' 份'
+   total.textContent=chosen?ids.size+' 个组分 · '+chosen+' 份文件'+(replaced?' · 替换 '+replaced+' 项':''):'未选择结果'
+   ok.disabled=!chosen||running||loaded!==items.size
+ }
+ function refreshField(item,key,auto){
+   const choice=item.choices.get(key),v=item.values[key],record=rows.get(item.id).stages[item.stage]
+   const state=batchFieldState(record,key,v,item.requiresReview)
+   choice.state=state
+   choice.box.disabled=item.duplicate||state==='same'||state==='missing'
+   if(auto||choice.box.disabled)choice.box.checked=auto&&state==='new'&&!item.duplicate
+   choice.label.textContent=v==null?'带隙待填写':(key==='gapEv'?'带隙 ':'')+resultLabel(key,v)
+   choice.note.textContent=state==='same'?'与原记录一致':state==='replace'?
+     (key==='dos'?'勾选替换旧图':'替换原值 '+resultLabel(key,record[key])):''
+   choice.note.classList.toggle('replace',state==='replace')
+ }
+ function rowState(item){
+   item.attention=!!(item.error||item.duplicate||item.warnings?.length||
+     item.choices&&[...item.choices.values()].some(c=>c.state==='replace'||c.state==='missing'))
+   item.node.classList.toggle('review',item.attention)
+ }
+ function duplicates(){
+   const counts=new Map()
+   for(const item of items)if(item.choices)counts.set(resultKey(item),(counts.get(resultKey(item))||0)+1)
+   for(const item of items){
+     if(!item.choices)continue
+     const duplicate=counts.get(resultKey(item))>1
+     if(item.duplicate===duplicate)continue
+     item.duplicate=duplicate
+     item.node.querySelector('.repeat').hidden=!duplicate
+     for(const key of item.choices.keys())refreshField(item,key,true)
+     rowState(item)
+   }
+ }
+ function remove(item){
+   items.delete(item);item.node.remove()
+   duplicates();summary()
+ }
+ function renderItem(item){
+   const {node,values,stage}=item
+   const opt=stage==='d3bj_600Ry'
+   const content=node.querySelector('.batch-body')
+   content.innerHTML=`<div class="batch-fields"></div>
+   <div class="repeat" hidden>编号和阶段重复，请选择一份。<button type="button" class="link">只用此文件</button></div>
+   <p class="batch-warn">${h(item.warnings.join(' '))}</p>`
+   node.querySelector('.repeat button').onclick=()=>{
+     for(const other of items)if(other!==item&&other.choices&&resultKey(other)===resultKey(item)){
+       items.delete(other);other.node.remove()
+     }
+     duplicates();summary()
+   }
+   const choices=content.querySelector('.batch-fields')
+   item.choices=new Map()
+   for(const key of fieldsByStage[stage]){
+     if(key!=='gapEv'&&values[key]==null)continue
+     const label=document.createElement('label')
+     label.innerHTML='<input type="checkbox"><span><span></span><small></small></span>'
+     const box=label.querySelector('input')
+     item.choices.set(key,{box,label:label.querySelector('span span'),note:label.querySelector('small')})
+     box.onchange=summary
+     choices.append(label)
+   }
+   const detail=document.createElement('details')
+   if(opt&&!values.magnetism)return
+   detail.innerHTML='<summary>'+(opt?'查看磁矩':'预览总 DOS · 调整带隙')+'</summary>'
+   if(!opt){
+     const manual=document.createElement('label')
+     manual.className='field'
+     manual.innerHTML='带隙（eV）<input type="number" min="0" step="any" placeholder="核对后填写">'
+     const gap=manual.querySelector('input')
+     gap.value=values.gapEv??''
+     gap.oninput=()=>{
+       values.gapEv=gap.value!==''&&gap.validity.valid?gap.valueAsNumber:null
+       refreshField(item,'gapEv',true);rowState(item);summary()
+     }
+     detail.append(manual)
+   }
+   const graph=document.createElement('div')
+   graph.className=opt?'moments':'dos-figure'
+   detail.append(graph)
+   detail.ontoggle=()=>{
+     if(!detail.open){graph.replaceChildren();return}
+     if(opt)renderMoments(graph,values.magnetism,item.id,stage)
+     else if(values.dos)graph.innerHTML=dosSvg(values.dos)
+   }
+   content.append(detail)
+ }
+
+ async function drain(){
+   if(running)return
+   running=true
+   let last=performance.now()
+   try{
+     // 按序读取，避免同时持有多份完整的 DOS 能量数组或 .out 文本。
+     while(queue.length&&alive()){
+       const item=queue.shift()
+       if(!items.has(item))continue
+       const node=item.node,stageLabel=node.querySelector('.batch-stage')
+       try{
+         const target=matchResult(item.file.name,rows)
+         stageLabel.textContent=target.id+' · '+(target.stage==='hse_dos'?'HSE DOS':'D3(BJ) 优化')
+         const result=await readBatchResult(item.file,config,rows)
+         if(!alive()||!items.has(item))continue
+         Object.assign(item,result)
+         renderItem(item)
+         item.duplicate=false
+         for(const key of item.choices.keys())refreshField(item,key,true)
+       }catch(e){
+         item.choices=null
+         item.error=e.message||'无法读取该文件。'
+         if(!stageLabel.textContent)stageLabel.textContent='未匹配'
+         const reason=node.querySelector('.batch-body')
+         reason.classList.add('batch-warn');reason.textContent=item.error
+       }finally{
+         item.done=true;item.file=null
+         rowState(item)
+       }
+       if(performance.now()-last>=80){
+         duplicates();summary()
+         await new Promise(resolve=>setTimeout(resolve,0))
+         last=performance.now()
+       }
+     }
+   }finally{
+     running=false
+     if(alive()){duplicates();summary()}
+   }
+ }
+ function append(entries){
+   if(!alive()||body.inert||!entries.length)return
+   report('');check.checked=false
+   const fragment=document.createDocumentFragment()
+   for(const file of entries){
+     const node=document.createElement('section')
+     node.className='batch-row'
+     node.innerHTML=`<div class="batch-file"><strong class="batch-stage"></strong><span title="${h(file.name)}">${h(file.name)}</span></div>
+      <div class="batch-body">正在读取…</div>
+      <button class="icon plain" type="button" aria-label="移除 ${h(file.name)}">${icon('close')}</button>`
+     const item={file,node}
+     node.querySelector('button').onclick=()=>remove(item)
+     items.add(item);queue.push(item);fragment.append(node)
+   }
+   list.append(fragment);summary();drain()
+ }
+ function setSelection(onlyNew){
+   for(const item of items)if(item.choices)for(const c of item.choices.values())
+     c.box.checked=onlyNew&&c.state==='new'&&!c.box.disabled
+   summary()
+ }
+ $('#selectNew').onclick=()=>setSelection(true)
+ $('#clearSelection').onclick=()=>setSelection(false)
+ check.onchange=summary
+ $('#chooseResults').onclick=()=>input.click()
+ input.onchange=()=>{append([...input.files]);input.value=''}
+ body.ondragover=e=>{
+   if(!e.dataTransfer.types.includes('Files'))return
+   e.preventDefault();e.stopPropagation();zone.classList.add('drag')
+ }
+ body.ondragleave=e=>{if(!body.contains(e.relatedTarget))zone.classList.remove('drag')}
+ body.ondrop=e=>{
+   if(!e.dataTransfer.types.includes('Files'))return
+   e.preventDefault();e.stopPropagation();zone.classList.remove('drag');append([...e.dataTransfer.files])
+ }
+ summary();append(files)
 }

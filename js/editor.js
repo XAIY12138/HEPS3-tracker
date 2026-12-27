@@ -1,11 +1,11 @@
 
-import {escapeHTML as h,nextStage,formatDuration,durationHours,activeClusters} from './model.js?v=8'
-import {stageGap} from './gaps.js?v=8'
-import {rowSites} from './systems.js?v=8'
-import {renderMoments} from './moments.js?v=8'
-import {stageTiming} from './timings.js?v=8'
-import {icon} from './icons.js?v=8'
-import {$,chemistry,fractions,options} from './views.js?v=8'
+import {escapeHTML as h,nextStage,formatDuration,durationHours,activeClusters} from './model.js?v=9'
+import {stageGap} from './gaps.js?v=9'
+import {rowSites} from './systems.js?v=9'
+import {renderMoments} from './moments.js?v=9'
+import {stageTiming} from './timings.js?v=9'
+import {icon} from './icons.js?v=9'
+import {$,chemistry,fractions,options} from './views.js?v=9'
 
 export function editRow({config:c,row,stage,output,store,modal,report,save,mode,actor,edit}){
  if(mode==='board'){
@@ -13,7 +13,7 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
      c.stages.map(({key,label})=>{
        const s=row.stages[key]
        return `<section class="locations"><div class="row-between"><h3>${h(label)}</h3><strong>${h(c.statuses.find(v=>v.key===s.status).label)}</strong></div>
-       <p class="muted">耗时 ${formatDuration(s.durationSeconds)} · 带隙 ${s.gapEv==null?'—':s.gapEv+' eV'}</p></section>`
+       <p class="muted">${key==='hse_dos'?'带隙 '+(s.gapEv==null?'—':s.gapEv+' eV'):'耗时 '+formatDuration(s.durationSeconds)}</p></section>`
      }).join(''),buttons:'<button class="btn" data-close>关闭</button>'})
    return
  }
@@ -41,9 +41,9 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
  }})
  function collect(){
   if(!edit)return
-  if($('#stageTiming').dataset.reading==='true')throw Error('正在读取时间与磁矩，请稍后再操作。')
-  if($('#stageGap').dataset.reading)throw Error('正在读取总 DOS，请稍后再操作。')
-  if($('#stageGap').dataset.invalid)throw Error('总 DOS 图无效，请检查能量零点、纵轴上限或取消勾选保存。')
+  if($('#stageTiming')?.dataset.reading==='true')throw Error('正在读取时间与磁矩，请稍后再操作。')
+  if($('#stageGap')?.dataset.reading)throw Error('正在读取总 DOS，请稍后再操作。')
+  if($('#stageGap')?.dataset.invalid)throw Error('总 DOS 图无效，请检查能量零点、纵轴上限或取消勾选保存。')
   const s={...draft.stages[key]}
   for(const el of fields().querySelectorAll('[data-field]')){
    if(!el.reportValidity())throw Error('请检查输入内容。')
@@ -72,6 +72,8 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
   const current=++token
   const s=draft.stages[key]
   const stageInfo=c.stages.find(x=>x.key===key)
+  const isDos=key==='hse_dos'
+  const legacyDos=!isDos&&(s.dos||s.gapEv!=null)
   $('.tabs').innerHTML=c.stages.map(x=>`<button class="${x.key===key?'current':''}" data-tab="${x.key}"><i class="dot" style="--tone:${c.statuses.find(z=>z.key===draft.stages[x.key].status).color||'#64748b'}"></i>${h(x.label)}</button>`).join('')
   const disabled=edit?'':'disabled'
   const original=row.stages[key]
@@ -91,12 +93,14 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
    <div class="flex"><button type="button" class="path-cover" id="pathCover">路径已隐藏，点击显示</button>
    <textarea id="calcPath" data-field="path" rows="2" autocomplete="off" spellcheck="false" placeholder="填写计算目录" ${edit?'':'readonly'} hidden></textarea>
    <button type="button" class="icon" id="copyPath" aria-label="复制计算目录" title="复制计算目录">${icon('copy')}</button></div></div>
+  ${isDos?'':`
   ${edit?'<div class="full" id="stageTiming"></div>':''}
   <label class="field">计算时间（小时）<input type="number" data-field="durationHours" min="0" step="any" value="${h(durationHours(s.durationSeconds))}" placeholder="拖入 .out 或手动填写" ${disabled}></label>
   <label class="field">磁序 · 手动确认<input type="text" data-field="magneticMoment" autocomplete="off" value="${h(s.magneticMoment)}" placeholder="如 FM、AFM 或待确认" ${disabled}></label>
-  <section class="full moments" id="magneticData" hidden></section>
-  <div class="full" id="stageGap"></div>
-  <label class="field full">带隙（eV）<input type="number" data-field="gapEv" min="0" step="any" value="${h(s.gapEv)}" ${disabled}></label></div>`
+  <section class="full moments" id="magneticData" hidden></section>`}
+  ${legacyDos?`<p class="full hint">历史记录 · 只读${s.gapEv!=null?' · 带隙 '+h(s.gapEv)+' eV':''}。新曲线请在 HSE DOS 中录入。</p>`:''}
+  ${isDos||s.dos?'<div class="full" id="stageGap"></div>':''}
+  ${isDos?`<label class="field full">带隙（eV）<input type="number" data-field="gapEv" min="0" step="any" value="${h(s.gapEv)}" ${disabled}></label>`:''}</div>`
   const path=$('#calcPath'),cover=$('#pathCover'),toggle=$('#showPath'),copy=$('#copyPath')
   path.value=s.path??''
   for(const el of fields().querySelectorAll('[data-field]'))el.dataset.original=el.value
@@ -118,8 +122,8 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
    }catch{report('路径为空或剪贴板不可用，请先显示路径再复制。')}
   }
   const moments=table=>renderMoments($('#magneticData'),table,row.id,key)
-  moments(s.magnetism)
-  stageGap($('#stageGap'),row.id,stageInfo,get('gapEv'),row,c,s,edit)
+  if(!isDos)moments(s.magnetism)
+  if(isDos||s.dos)stageGap($('#stageGap'),row.id,stageInfo,get('gapEv'),row,c,s,edit&&isDos)
   if(!edit)return
   const owner=get('owner'),status=get('status'),claim=$('#claim')
   function assignment(){
@@ -142,6 +146,7 @@ export function editRow({config:c,row,stage,output,store,modal,report,save,mode,
   fields().oninput=e=>{
     if(['owner','status'].includes(e.target.dataset.field))assignment()
   }
+  if(isDos)return
   const readOutput=stageTiming($('#stageTiming'),row.id,stageInfo,get('durationHours'),row,c,table=>{
     if(current!==token)return
     if(table)s.magnetism=table
