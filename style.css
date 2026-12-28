@@ -322,3 +322,15 @@ dialog.batch-results{width:min(930px,96vw)}
 .write-items li::marker{color:var(--muted)}
 #discardStatus{margin-right:auto;color:var(--neg)}
 @media(max-width:760px){body:has(#statusSave:not([hidden])) #toast{bottom:86px}}
+
+.relay-heading,.relay-choice{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.relay-heading{font-size:15px}
+.relay-dialog .relay-diff{color:var(--deep)}
+.relay-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px;font-size:14px}
+.relay-compare>div{min-width:0;padding:12px 12px 4px;border-radius:9px;background:var(--wash);overflow-wrap:anywhere}
+.relay-compare>div:last-child{background:var(--tint)}
+.relay-compare code{padding:0;background:none}
+.relay-choice{gap:10px 20px;margin:12px 0 6px;font-size:14px}
+.relay-choice input[type=radio]{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.relay-choice label:has(input:checked){font-weight:650;color:var(--deep)}
+@media(max-width:680px){.relay-compare{grid-template-columns:1fr}}

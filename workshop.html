@@ -200,8 +200,9 @@ header{top:16px}.stage{padding:76px 13px 69px}.tiny,.small{padding:6px 9px 8px;f
           <strong id="counter" aria-live="polite"></strong>
           <button class="link" id="clear">清空</button>
           <button class="small" id="registerAll" hidden>批量登记</button>
-          <button class="small green" id="getZip"><span data-icon="box"></span>打包下载</button>
+          <button class="small green" id="batchDownload" aria-live="polite">批量下载</button>
         </div>
+        <p class="tip" id="downloadTip" hidden>每份 .inp 单独下载到浏览器设置的目录。如有提示，请允许此网站下载多个文件。</p>
         <div id="list"></div>
         <p id="duplicates" class="tip" hidden></p>
       </section>
@@ -1476,7 +1477,7 @@ $('showHelp').onclick=()=>{
  addText('02　HSE DOS','确认优化收敛后，拖入 GEO_OPT 或 CELL_OPT 的文本 .restart。需含显式 A/B/C、内嵌坐标、KIND 与原子总数。继承源文件的多重度，移除 +U，补充 AUX_FIT。请另行准备与终态匹配的 WFN，在输出设置中核对引用。');
  addText('基组与赝势','转换时无需选择节点。内置模板使用 BASIS_MOLOPT_UZH 和 POTENTIAL_UZH，仅 HSE DOS 使用 BASIS_ADMM_UZH。请确保 CP2K 能找到这些文件。');
  addText('自选模板','拖入 .inp 时会移除这三种库文件的目录前缀。登记任务时仍可选择计算节点。');
- addText('下载','每次最多 256 份，共 128 MiB。ZIP 只含当前阶段转换成功的输入文件。');
+ addText('下载','每次最多 256 份，共 128 MiB。批量下载只保存当前阶段转换成功的 .inp 文件，请允许浏览器下载多个文件。');
  body.append(node('p','tip','文件只在当前页面内存里处理。刷新或关闭前，请先下载需要的结果。'));
  actions(button('知道了','small green',()=>modal.close()));
 };
@@ -1518,8 +1519,7 @@ function render(){
  $('list').replaceChildren();
  const good=queue.filter(f=>f.result),bad=queue.length-good.length;
  $('counter').textContent='已转换 '+good.length+' / '+queue.length+(bad?'，'+bad+' 份待检查':'');
- $('getZip').hidden=!good.length||queue.length===1;
- $('getZip').textContent='打包下载 ('+good.length+')';
+ downloadControls();
  $('registerAll').hidden=good.length<2||parent===window;
  $('registerAll').textContent='批量登记 ('+good.length+')';
  const names=new Set(),projects=new Set();
@@ -1570,7 +1570,7 @@ async function read(file){
 }
 async function addFiles(files,incoming=[]){
  if(!files.length||busy)return;
- busy=true;for(const id of ['browse','modeOpt','modeHse','clear','paths','inspect','swap','spinDefault','spinSeed'])$(id).disabled=true;
+ busy=true;downloadControls();for(const id of ['browse','modeOpt','modeHse','clear','paths','inspect','swap','spinDefault','spinSeed'])$(id).disabled=true;
  try{
   const templates=files.filter(f=>/\.inp$/i.test(f.name));
   if(templates.length){
@@ -1601,7 +1601,7 @@ async function addFiles(files,incoming=[]){
  }catch(e){
   pop('文件未导入');body.append(node('p','err',e.message),node('p','','当前模板及已有结果保持不变。'));
   actions(button('关闭','small',()=>modal.close()),button('选择模板','small green',()=>$('template').click()));
- }finally{busy=false;for(const id of ['browse','modeOpt','modeHse','clear','paths','inspect','swap','spinDefault','spinSeed'])$(id).disabled=false}
+ }finally{busy=false;downloadControls();for(const id of ['browse','modeOpt','modeHse','clear','paths','inspect','swap','spinDefault','spinSeed'])$(id).disabled=false}
 }
 $('drop').onclick=()=>{if(!busy)$('files').click()};
 for(const input of [$('files'),$('template')]){
@@ -1625,44 +1625,34 @@ window.addEventListener('drop',e=>{
  addFiles([...e.dataTransfer.files]);
 });
 $('clear').onclick=()=>{queue=[];render()};
-// ZIP STORE，UTF-8 文件名。源文件只在内存中处理，不请求外部打包服务。
-const crcTable=Uint32Array.from({length:256},(_,i)=>{
- let n=i;for(let k=0;k<8;k++)n=(n&1)?(0xedb88320^(n>>>1)):(n>>>1);return n>>>0;
-});
-function crc32(bytes){
- let v=0xffffffff;for(const b of bytes)v=crcTable[(v^b)&255]^(v>>>8);return (v^0xffffffff)>>>0;
+let downloading=false;
+function downloadControls(){
+ const good=queue.filter(f=>f.result).length;
+ const button=$('batchDownload');
+ button.disabled=downloading||busy;
+ button.hidden=!downloading&&(!good||queue.length===1);
+ $('downloadTip').hidden=button.hidden;
+ if(!downloading)button.textContent='批量下载 ('+good+')';
 }
-function zip(files){
- const locals=[],central=[];let offset=0,directory=0;
- const stamp=new Date(),time=(stamp.getHours()<<11)|(stamp.getMinutes()<<5)|(stamp.getSeconds()>>1);
- const date=((stamp.getFullYear()-1980)<<9)|((stamp.getMonth()+1)<<5)|stamp.getDate();
- for(const file of files){
-  const data=encoder.encode(file.result.text),filename=encoder.encode(file.out),crc=crc32(data);
-  if(filename.length>65535)throw Error('请先在输出设置中缩短文件名');
-  for(const dir of [false,true]){
-   const a=new Uint8Array(dir?46:30),d=new DataView(a.buffer),base=dir?6:4;
-   d.setUint32(0,dir?0x02014b50:0x04034b50,true);if(dir)d.setUint16(4,20,true);
-   d.setUint16(base,20,true);d.setUint16(base+2,0x800,true);
-   d.setUint16(base+6,time,true);d.setUint16(base+8,date,true);
-   d.setUint32(base+10,crc,true);d.setUint32(base+14,data.length,true);d.setUint32(base+18,data.length,true);
-   d.setUint16(base+22,filename.length,true);
-   if(dir){d.setUint32(42,offset,true);central.push(a,filename);directory+=a.length+filename.length}
-   else locals.push(a,filename,data);
-  }
-  offset+=30+filename.length+data.length;
- }
- const tail=new Uint8Array(22),d=new DataView(tail.buffer);
- d.setUint32(0,0x06054b50,true);d.setUint16(8,files.length,true);d.setUint16(10,files.length,true);
- d.setUint32(12,directory,true);d.setUint32(16,offset,true);
- return new Blob([...locals,...central,tail],{type:'application/zip'});
-}
-$('getZip').onclick=()=>{
+async function downloadInputs(){
+ if(downloading||busy)return;
+ // Snapshot filenames and contents together. Switching stages or editing a
+ // project while the browser processes the first download must not mix jobs.
+ const files=queue.filter(f=>f.result).map(f=>({text:f.result.text,name:f.out}));
+ if(!files.length)return;
+ downloading=true;downloadControls();
+ let sent=0;
  try{
-  const good=queue.filter(x=>x.result);if(!good.length)return;
-  download(zip(good),(opt?'CELL_OPT_':'HSE_DOS_')+good.length+'.zip','application/zip');
-  if(good.length!==queue.length)note('已打包成功的 '+good.length+' 份，失败项未打包');
- }catch(e){note(e.message)}
-};
+   for(const {text,name} of files){
+     if(sent)await new Promise(resolve=>setTimeout(resolve,450));
+     download(text,name);
+     $('batchDownload').textContent='正在下载 '+(++sent)+' / '+files.length;
+   }
+   note('已向浏览器请求下载 '+sent+' 份 .inp，请在下载列表核对。');
+ }catch(e){note('已请求 '+sent+' 份，后续下载中断。'+e.message)}
+ finally{downloading=false;downloadControls()}
+}
+$('batchDownload').onclick=downloadInputs;
 render();
 })();
 </script>
