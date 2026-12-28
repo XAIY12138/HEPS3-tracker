@@ -1,5 +1,5 @@
-import {validateDirectory} from './relay-inbox.js?v=13'
-import {allPairs,putPair,taskBox,restartBox,deposit,readBox} from './relay-store.js?v=13'
+import {validateDirectory} from './relay-inbox.js?v=14'
+import {allPairs,putPair,taskBox,restartBox,deposit,readBox} from './relay-store.js?v=14'
 const endpoint='http://127.0.0.1:19786/heps3/receive-v2'
 const alg={name:'ECDSA',namedCurve:'P-256'}
 const signatureAlg={name:'ECDSA',hash:'SHA-256'}

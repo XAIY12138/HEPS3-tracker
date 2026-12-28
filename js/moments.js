@@ -1,5 +1,5 @@
-import {escapeHTML as h} from './model.js?v=13'
-import {absoluteMoment} from './magnetism.js?v=13'
+import {escapeHTML as h} from './model.js?v=14'
+import {absoluteMoment} from './magnetism.js?v=14'
 
 const digits=n=>Number(n.toFixed(6)).toString()
 export function renderMoments(box,table,id,stage){

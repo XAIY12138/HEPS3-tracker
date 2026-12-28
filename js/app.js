@@ -1,19 +1,19 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=13'
-import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=13'
-import {restartSync} from './restart-sync.js?v=13'
-import {registerInputs} from './register.js?v=13'
-import {demo} from './demo.js?v=13'
-import {directoryBadge,watchDirectoryInbox,directoryDialog,verifySync} from './relay-sync.js?v=13'
-import {icon} from './icons.js?v=13'
-import {GitHubStore} from './github.js?v=13'
-import {editRow} from './editor.js?v=13'
-import {importCompositions,importResults} from './imports.js?v=13'
-import {importGaps} from './gaps.js?v=13'
-import {audit,addTask,locations,statusChoices} from './tasks.js?v=13'
-import {createStatusQueue,guardData} from './status-queue.js?v=13'
-import {boardRepo,boardStore} from './board.js?v=13'
-import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=13'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=14'
+import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=14'
+import {restartSync} from './restart-sync.js?v=14'
+import {registerInputs} from './register.js?v=14'
+import {demo} from './demo.js?v=14'
+import {directoryBadge,watchDirectoryInbox,directoryDialog,verifySync} from './relay-sync.js?v=14'
+import {icon} from './icons.js?v=14'
+import {GitHubStore} from './github.js?v=14'
+import {editRow} from './editor.js?v=14'
+import {importCompositions,importResults} from './imports.js?v=14'
+import {importGaps} from './gaps.js?v=14'
+import {audit,addTask,locations,statusChoices} from './tasks.js?v=14'
+import {createStatusQueue,guardData} from './status-queue.js?v=14'
+import {boardRepo,boardStore} from './board.js?v=14'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=14'
 
 let snapshot,state,axis,metric,store,mode,filtered=[],f,timer,saving=false
 const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
@@ -418,7 +418,22 @@ document.addEventListener('change',async e=>{
 function visitRow(el){openRow(el.dataset.id,el.dataset.stage)}
 // The preview runs without access to GitHub, the parent DOM or credentials.
 function showWorkshop(){
- if(!$('#workshop').hidden&&!frame.hasAttribute('src'))frame.src='./workshop.html?v=13'
+ if(!$('#workshop').hidden&&!frame.hasAttribute('src'))frame.src='./workshop.html?v=14'
+}
+// Only the current converter port can submit a plain .inp file. Never accept
+// a URL or a path. An acknowledgement means a request, not a completed save.
+function downloadWorkshopInput(file){
+ if(!(file instanceof File)||!file.size||file.size>128*1024*1024||
+    !/^[^\\/:*?"<>|\p{Cc}\p{Cf}]+\.inp$/iu.test(file.name)||!file.name.slice(0,-4).trim()||
+    /^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(file.name))return false
+ const a=document.createElement('a')
+ const url=URL.createObjectURL(new Blob([file],{type:'text/plain;charset=utf-8'}))
+ try{
+   a.href=url;a.download=file.name
+   document.body.append(a)
+   a.click()
+   return true
+ }finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
 }
 function connectWorkshop(event){
  if(event.target!==frame)return
@@ -427,7 +442,15 @@ function connectWorkshop(event){
  const link=new MessageChannel()
  port=link.port1
  workshopInbox.attach(port)
- port.onmessage=({data:msg})=>{
+ port.onmessage=({data:msg,ports})=>{
+   if(msg?.type==='heps3:download-inp'){
+     const reply=ports[0]
+     if(!reply)return
+     let sent=false
+     try{sent=port===link.port1&&!$('#workshop').hidden&&downloadWorkshopInput(msg.file)}
+     finally{reply.postMessage(sent);reply.close()}
+     return
+   }
    if(msg?.type==='heps3:ready'||msg?.type==='heps3:converted'){
      void workshopInbox.message(link.port1,msg)
      return

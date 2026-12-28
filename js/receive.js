@@ -1,5 +1,5 @@
-import {pairWorkstation,readTicket} from './relay-client.js?v=13'
-import {verifyPacket,approvePacket} from './relay-inbox.js?v=13'
+import {pairWorkstation,readTicket} from './relay-client.js?v=14'
+import {verifyPacket,approvePacket} from './relay-inbox.js?v=14'
 
 // No path in the query string, HTTP request or referrer. Remove the
 // fragment before any user interaction, including verification failures.

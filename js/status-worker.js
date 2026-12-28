@@ -1,4 +1,4 @@
-import { prepareWrite } from './github.js?v=13'
+import { prepareWrite } from './github.js?v=14'
 
 // A short-lived, same-origin module. The main thread owns authentication,
 // permissions, HTTP requests and final verification of the intended statuses.

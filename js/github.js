@@ -1,5 +1,5 @@
-import { validateData, inheritsCellClaim } from './model.js?v=13';
-import { systemKey, withSystem, makeSystem, pureSystem, isPure, parseElements, sameElements } from './systems.js?v=13';
+import { validateData, inheritsCellClaim } from './model.js?v=14';
+import { systemKey, withSystem, makeSystem, pureSystem, isPure, parseElements, sameElements } from './systems.js?v=14';
 
 const CONFIG = 'data/config.json';
 const isSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value);
