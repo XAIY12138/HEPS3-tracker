@@ -202,7 +202,7 @@ header{top:16px}.stage{padding:76px 13px 69px}.tiny,.small{padding:6px 9px 8px;f
           <button class="small" id="registerAll" hidden>批量登记</button>
           <button class="small green" id="batchDownload" aria-live="polite">批量下载</button>
         </div>
-        <p class="tip" id="downloadTip" hidden>每份 .inp 单独下载到浏览器设置的目录。如有提示，请允许此网站下载多个文件。</p>
+        <p class="tip" id="downloadTip" hidden>按列表顺序逐份下载 .inp。如浏览器询问，请允许本站下载多个文件。<span id="retryDownload" hidden> 只收到第一份？允许后可<button class="link" type="button">从第 2 份重试</button>。</span></p>
         <div id="list"></div>
         <p id="duplicates" class="tip" hidden></p>
       </section>
@@ -1269,10 +1269,34 @@ function addText(title,detail){
  body.append(node('h3','',title),node('p','',detail));
 }
 function actions(...buttons){const row=node('div','dialogActions');row.append(...buttons);body.append(row)}
-function download(data,name,type='text/plain;charset=utf-8'){
- const a=node('a'),url=URL.createObjectURL(new Blob([data],{type}));
- a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
- setTimeout(()=>URL.revokeObjectURL(url),30000);
+async function download(data,name){
+ const file=new File([data],name,{type:'text/plain;charset=utf-8'});
+ // Edge cannot grant a multiple-download permission to an opaque sandbox.
+ // Let the linked top-level site initiate each download without relaxing the sandbox.
+ if(parent===window){
+   const a=node('a'),url=URL.createObjectURL(file);
+   a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),30000);
+   return;
+ }
+ if(!channel)throw Error('工坊尚未连接，请刷新页面后重试。');
+ const {port1,port2}=new MessageChannel();
+ let timer;
+ try{
+   await new Promise((resolve,reject)=>{
+     timer=setTimeout(()=>reject(Error('下载请求超时，请检查下载列表。')),10000);
+     port1.onmessage=({data})=>data===true?resolve():reject(Error('无法发起下载，请检查文件名并保持工坊打开。'));
+     channel.postMessage({type:'heps3:download-inp',file},[port2]);
+   });
+ }finally{clearTimeout(timer);port1.close()}
+}
+function inputButton(text,name){
+ const save=button('下载 .inp','small green',()=>{
+   save.pending=download(text,name);
+   save.pending.catch(e=>{if(!downloading)note(e.message)});
+ },'down');
+ save.dataset.inp='';
+ return save;
 }
 function field(label,placeholder,initial,detail,textarea=false){
  const parent=node('label','',label),el=node(textarea?'textarea':'input');
@@ -1371,7 +1395,7 @@ function preview(file){
  if(r.inferred_aux.length)body.append(node('p','tip','按基组命名规律推断了 '+r.inferred_aux.join('、')+' 的 AUX_FIT。运行前请核对实际基组库。'));
  body.append(node('p','tip',opt?(r.seeded?'初始磁矩按方案 B 分配。':'沿用模板的元素 KIND。')+'优化收敛后请检查能量、逐位磁矩和 C 矢量，再用终态 restart 生成 HSE 输入。':'保留晶胞、原子顺序、磁性标签和模板控制项，已移除 KIND 下的 DFT_PLUS_U。请另查优化 OUT、WFN 和路径。'));
  const code=node('pre','',text);code.tabIndex=0;body.append(code);
- actions(button('输出设置','small',()=>edit(file)),button('下载 .inp','small green',()=>download(text,file.out),'down'));
+ actions(button('输出设置','small',()=>edit(file)),inputButton(text,file.out));
 }
 function showPaths(){
  pop('路径设置');
@@ -1517,6 +1541,7 @@ function render(){
  $('pickText').textContent=queue.length?'继续添加':'选择文件';
  $('results').hidden=!queue.length;
  $('list').replaceChildren();
+ $('retryDownload').hidden=true;
  const good=queue.filter(f=>f.result),bad=queue.length-good.length;
  $('counter').textContent='已转换 '+good.length+' / '+queue.length+(bad?'，'+bad+' 份待检查':'');
  downloadControls();
@@ -1548,7 +1573,7 @@ function render(){
    else info.append('多重度 '+r.multiplicity+' · '+libraryLabel());
    card.append(info);
    buttons.append(button('预览','small',()=>preview(file)),button('输出设置','small',()=>edit(file)),
-                  button('下载 .inp','small green',()=>download(file.result.text,file.out),'down'));
+                  inputButton(file.result.text,file.out));
    if(parent!==window)buttons.append(button('登记到清单','small',()=>register([file])));
   }
   card.append(buttons);
@@ -1634,25 +1659,28 @@ function downloadControls(){
  $('downloadTip').hidden=button.hidden;
  if(!downloading)button.textContent='批量下载 ('+good+')';
 }
-async function downloadInputs(){
+async function downloadInputs(start=0){
  if(downloading||busy)return;
- // Snapshot filenames and contents together. Switching stages or editing a
- // project while the browser processes the first download must not mix jobs.
- const files=queue.filter(f=>f.result).map(f=>({text:f.result.text,name:f.out}));
- if(!files.length)return;
+ // Keep the original row buttons and their text/name closures across re-renders.
+ const buttons=Array.from($('list').querySelectorAll('button[data-inp]')).slice(start);
+ if(!buttons.length)return;
+ $('retryDownload').hidden=true;
  downloading=true;downloadControls();
  let sent=0;
  try{
-   for(const {text,name} of files){
-     if(sent)await new Promise(resolve=>setTimeout(resolve,450));
-     download(text,name);
-     $('batchDownload').textContent='正在下载 '+(++sent)+' / '+files.length;
+   for(const save of buttons){
+     if(sent)await new Promise(resolve=>setTimeout(resolve,600));
+     save.click();
+     await save.pending;
+     $('batchDownload').textContent='已请求 '+(++sent)+' / '+buttons.length;
    }
+   if(!start&&sent>1&&buttons[0].isConnected)$('retryDownload').hidden=false;
    note('已向浏览器请求下载 '+sent+' 份 .inp，请在下载列表核对。');
  }catch(e){note('已请求 '+sent+' 份，后续下载中断。'+e.message)}
  finally{downloading=false;downloadControls()}
 }
-$('batchDownload').onclick=downloadInputs;
+$('batchDownload').onclick=()=>downloadInputs();
+$('retryDownload').querySelector('button').onclick=()=>downloadInputs(1);
 render();
 })();
 </script>
