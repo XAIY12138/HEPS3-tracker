@@ -1,5 +1,5 @@
-import {validateDirectory} from './relay-inbox.js?v=12'
-import {allPairs,putPair,taskBox,restartBox,deposit,readBox} from './relay-store.js?v=12'
+import {validateDirectory} from './relay-inbox.js?v=13'
+import {allPairs,putPair,taskBox,restartBox,deposit,readBox} from './relay-store.js?v=13'
 const endpoint='http://127.0.0.1:19786/heps3/receive-v2'
 const alg={name:'ECDSA',namedCurve:'P-256'}
 const signatureAlg={name:'ECDSA',hash:'SHA-256'}
@@ -117,7 +117,7 @@ export async function receivePacket(pair,packet,save=deposit){
  const conflict=task==='conflict'||restart==='conflict'
  const ack=await exchange(pair,'ack',{entry:row.nonce,conflict})
  check(ack.entry===row.nonce)
- return {task,restart,conflict}
+ return {task,restart,conflict,variant:task==='variant'||restart==='variant'}
 }
 async function collect(){
  const pairs=(await allPairs()).filter(p=>p.paired)
@@ -131,7 +131,7 @@ async function collect(){
        check(Array.isArray(list)&&list.length<=8)
        for(const packet of list){
          const received=await receivePacket(pair,packet)
-         if(received.conflict)conflict=true
+         if(received.conflict||received.variant)conflict=true
          count++
        }
        if(list.length<8)break
@@ -159,7 +159,7 @@ export function watchResults(refresh,notify){
    try{
      const result=await pullResults()
      if(result.count)refresh()
-     if(result.conflict)notify('同编号已有不同的待同步文件或目录，已保留先收到的内容。')
+     if(result.conflict)notify('同一任务收到了不同版本，请在同步时选择。')
      delay=result.offline?Math.min(delay*2,60000):5000
      if(!result.paired)delay=30000
      if(document.hidden)delay=Math.max(delay,15000)

@@ -1,7 +1,7 @@
-import {activeClusters,escapeHTML as h} from './model.js?v=12'
-import {validMetals,isPure,rowSites} from './systems.js?v=12'
-import {newTask} from './tasks.js?v=12'
-import {$,chemistry,options} from './views.js?v=12'
+import {activeClusters,escapeHTML as h} from './model.js?v=13'
+import {validMetals,isPure,rowSites} from './systems.js?v=13'
+import {newTask} from './tasks.js?v=13'
+import {$,chemistry,options} from './views.js?v=13'
 
 function checkItems(items){
  if(!Array.isArray(items)||!items.length||items.length>256)throw Error('一次可登记 1 至 256 份输入。')

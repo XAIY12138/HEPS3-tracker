@@ -117,7 +117,11 @@ export async function approvePacket(packet,confirmedCode){
       if(confirmedCode!==code)return 'confirm'
       trusted.push({key,account:row.account,until:now+day})
     }
-    const duplicate=rows.some(r=>r.id===row.id&&r.stage===row.stage)
+    const duplicate=rows.some(r=>{
+      if(r.id!==row.id||r.stage!==row.stage)return false
+      const previous=parse(parse(r.packet).body)
+      return previous.path===row.path&&previous.node===row.node
+    })
     check(duplicate||rows.length<500,'待同步目录已满，请先回计算追踪同步。')
     seen.push({nonce:row.nonce,until:row.at+delivery+clockSkew})
     if(duplicate)return 'duplicate'

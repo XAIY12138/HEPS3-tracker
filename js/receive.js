@@ -1,5 +1,5 @@
-import {pairWorkstation,readTicket} from './relay-client.js?v=12'
-import {verifyPacket,approvePacket} from './relay-inbox.js?v=12'
+import {pairWorkstation,readTicket} from './relay-client.js?v=13'
+import {verifyPacket,approvePacket} from './relay-inbox.js?v=13'
 
 // No path in the query string, HTTP request or referrer. Remove the
 // fragment before any user interaction, including verification failures.
@@ -54,7 +54,7 @@ async function receive(confirmed=false){
         approve.disabled=cancel.disabled=false
         return
       }
-      const note=received.conflict?'已有不同暂存，保留先收到的内容。':received.failure||received.offline?'请保持工作站登录，在原页面重试同步。':''
+      const note=received.conflict?'同一任务有不同版本，请在同步时选择。':received.failure||received.offline?'请保持工作站登录，在原页面重试同步。':''
       finish('已配对 · 可以关闭此页',note+'请回到原来已登录的页面。目录和结果在「计算总览」同步，重启文件在「晶格工坊」同步。以后换目录无需重复核对。')
       get('tracker').hidden=true
       return
@@ -62,7 +62,7 @@ async function receive(confirmed=false){
     const result=await approvePacket(packet,confirmed?code:undefined)
     const next='请回到当前浏览器已打开的 HEPS₃ 计算追踪页，点击「同步数据」。'
     if(result==='added')return finish('已接收目录',next+' 此页可以关闭。')
-    if(result==='duplicate')return finish('已保留先收到的目录','同一组分和阶段已有待同步记录，本次未替换。'+next)
+    if(result==='duplicate')return finish('此目录已在暂存中','同一任务的相同目录不会重复添加。'+next)
     if(result==='replay')return finish('已处理过这条记录','本次没有重复添加。需要再次登记时，请在工作站重新传输。')
     const row=await verifyPacket(packet)
     code=row.code

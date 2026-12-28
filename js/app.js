@@ -1,19 +1,19 @@
 
-import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=12'
-import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=12'
-import {restartSync} from './restart-sync.js?v=12'
-import {registerInputs} from './register.js?v=12'
-import {demo} from './demo.js?v=12'
-import {directoryBadge,watchDirectoryInbox,directoryDialog,verifySync} from './relay-sync.js?v=12'
-import {icon} from './icons.js?v=12'
-import {GitHubStore} from './github.js?v=12'
-import {editRow} from './editor.js?v=12'
-import {importCompositions,importResults} from './imports.js?v=12'
-import {importGaps} from './gaps.js?v=12'
-import {audit,addTask,locations,statusChoices} from './tasks.js?v=12'
-import {createStatusQueue,guardData} from './status-queue.js?v=12'
-import {boardRepo,boardStore} from './board.js?v=12'
-import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=12'
+import {validateData,escapeHTML as h,toCSV,nextStage,workflowView,storedWorkflowData} from './model.js?v=13'
+import {systemKey,systemLabel,isPure,parseElements} from './systems.js?v=13'
+import {restartSync} from './restart-sync.js?v=13'
+import {registerInputs} from './register.js?v=13'
+import {demo} from './demo.js?v=13'
+import {directoryBadge,watchDirectoryInbox,directoryDialog,verifySync} from './relay-sync.js?v=13'
+import {icon} from './icons.js?v=13'
+import {GitHubStore} from './github.js?v=13'
+import {editRow} from './editor.js?v=13'
+import {importCompositions,importResults} from './imports.js?v=13'
+import {importGaps} from './gaps.js?v=13'
+import {audit,addTask,locations,statusChoices} from './tasks.js?v=13'
+import {createStatusQueue,guardData} from './status-queue.js?v=13'
+import {boardRepo,boardStore} from './board.js?v=13'
+import {$,chemistry,renderStats,renderTable,filterOptions,selectedRows,renderAnalysis} from './views.js?v=13'
 
 let snapshot,state,axis,metric,store,mode,filtered=[],f,timer,saving=false
 const sourceNames={demo:'演示数据',board:'公开进度',github:'GitHub 私有库',local:'本机私有数据'}
@@ -418,7 +418,7 @@ document.addEventListener('change',async e=>{
 function visitRow(el){openRow(el.dataset.id,el.dataset.stage)}
 // The preview runs without access to GitHub, the parent DOM or credentials.
 function showWorkshop(){
- if(!$('#workshop').hidden&&!frame.hasAttribute('src'))frame.src='./workshop.html?v=11'
+ if(!$('#workshop').hidden&&!frame.hasAttribute('src'))frame.src='./workshop.html?v=13'
 }
 function connectWorkshop(event){
  if(event.target!==frame)return

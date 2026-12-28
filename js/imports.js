@@ -1,13 +1,13 @@
-import {escapeHTML as h,parseCSV,durationHours,validateData} from './model.js?v=12'
-import {isPure,rowSites,systemKey,systemLabel} from './systems.js?v=12'
-import {newTask} from './tasks.js?v=12'
-import {$,chemistry} from './views.js?v=12'
-import {icon} from './icons.js?v=12'
-import {prefixId,readOptimization,checkComposition} from './outputs.js?v=12'
-import {makeDosPlot,readDos} from './dos.js?v=12'
-import {dosSvg} from './gaps.js?v=12'
-import {absoluteMoment} from './magnetism.js?v=12'
-import {renderMoments} from './moments.js?v=12'
+import {escapeHTML as h,parseCSV,durationHours,validateData} from './model.js?v=13'
+import {isPure,rowSites,systemKey,systemLabel} from './systems.js?v=13'
+import {newTask} from './tasks.js?v=13'
+import {$,chemistry} from './views.js?v=13'
+import {icon} from './icons.js?v=13'
+import {prefixId,readOptimization,checkComposition} from './outputs.js?v=13'
+import {makeDosPlot,readDos} from './dos.js?v=13'
+import {dosSvg} from './gaps.js?v=13'
+import {absoluteMoment} from './magnetism.js?v=13'
+import {renderMoments} from './moments.js?v=13'
 
 // Preserve the first filename field as text. The later fields describe the structure.
 const vaspId=name=>/\.vasp$/i.test(name)&&name.slice(0,-5).match(/^(\d+(?:[.p]\d+)?)(?:_|$)/i)

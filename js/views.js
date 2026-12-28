@@ -1,9 +1,9 @@
 
-import {escapeHTML as h,overall,nextStage,gap,formatDuration,activeClusters,clusterName} from './model.js?v=12'
-import {icon} from './icons.js?v=12'
-import {isPure,rowSites} from './systems.js?v=12'
-import {absoluteMoment} from './magnetism.js?v=12'
-import {batchLabel} from './allbatches.js?v=12'
+import {escapeHTML as h,overall,nextStage,gap,formatDuration,activeClusters,clusterName} from './model.js?v=13'
+import {icon} from './icons.js?v=13'
+import {isPure,rowSites} from './systems.js?v=13'
+import {absoluteMoment} from './magnetism.js?v=13'
+import {batchLabel} from './allbatches.js?v=13'
 const hasBatch=r=>Number.isSafeInteger(r.batch)&&r.batch>0
 const batchAttr=r=>hasBatch(r)?' data-batch="'+r.batch+'"':''
 const batchPrefix=r=>hasBatch(r)?batchLabel(r.batch)+' · ':''
