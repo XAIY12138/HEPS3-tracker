@@ -1,5 +1,5 @@
 // 两个独立的浏览器数据库。共享的只是签名核对流程，原文件分开暂存。
-import {relayChannel} from './relay-inbox.js?v=15'
+import {relayChannel} from './relay-inbox.js?v=16'
 export const taskBox='heps3-results-v2',restartBox='heps3-restarts-v2'
 const lifetime=7*86400000
 const storageError=()=>Error('本机暂存不可用，请检查浏览器的网站存储权限和可用空间。')

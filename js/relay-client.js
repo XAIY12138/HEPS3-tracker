@@ -1,5 +1,5 @@
-import {validateDirectory} from './relay-inbox.js?v=15'
-import {allPairs,putPair,taskBox,restartBox,deposit,readBox} from './relay-store.js?v=15'
+import {validateDirectory} from './relay-inbox.js?v=16'
+import {allPairs,putPair,taskBox,restartBox,deposit,readBox} from './relay-store.js?v=16'
 // Only the two shipped desktop listeners. Neither a URL fragment nor a
 // stored preference may supply a host, path, or arbitrary port.
 const ports=[19787,19786]

@@ -1,6 +1,6 @@
-import {readOutput,identifyOutput,checkComposition,checkMagneticCounts} from './outputs.js?v=15'
-import {icon} from './icons.js?v=15'
-import {durationHours,formatDuration} from './model.js?v=15'
+import {readOutput,identifyOutput,checkComposition,checkMagneticCounts} from './outputs.js?v=16'
+import {icon} from './icons.js?v=16'
+import {durationHours,formatDuration} from './model.js?v=16'
 
 // Filename hints only. Do not infer calculation status or fold restarts together.
 export function suggest(name,config,data){
