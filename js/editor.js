@@ -1,11 +1,11 @@
 
-import {escapeHTML as h,nextStage,formatDuration,durationHours,activeClusters} from './model.js?v=14'
-import {stageGap} from './gaps.js?v=14'
-import {rowSites} from './systems.js?v=14'
-import {renderMoments} from './moments.js?v=14'
-import {stageTiming} from './timings.js?v=14'
-import {icon} from './icons.js?v=14'
-import {$,chemistry,fractions,options} from './views.js?v=14'
+import {escapeHTML as h,nextStage,formatDuration,durationHours,activeClusters} from './model.js?v=15'
+import {stageGap} from './gaps.js?v=15'
+import {rowSites} from './systems.js?v=15'
+import {renderMoments} from './moments.js?v=15'
+import {stageTiming} from './timings.js?v=15'
+import {icon} from './icons.js?v=15'
+import {$,chemistry,fractions,options} from './views.js?v=15'
 
 export function editRow({config:c,row,stage,output,store,modal,report,save,mode,actor,edit}){
  if(mode==='board'){

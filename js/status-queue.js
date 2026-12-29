@@ -1,5 +1,5 @@
-import {workflowView,storedWorkflowData} from './model.js?v=14'
-import {audit,changeStatus,statusChoices} from './tasks.js?v=14'
+import {workflowView,storedWorkflowData} from './model.js?v=15'
+import {audit,changeStatus,statusChoices} from './tasks.js?v=15'
 
 // Only one row changes. Keep the original legacy stage and run the same claim
 // and audit checks as the editor without traversing unrelated DOS curves here.

@@ -1,6 +1,18 @@
-import {validateDirectory} from './relay-inbox.js?v=14'
-import {allPairs,putPair,taskBox,restartBox,deposit,readBox} from './relay-store.js?v=14'
-const endpoint='http://127.0.0.1:19786/heps3/receive-v2'
+import {validateDirectory} from './relay-inbox.js?v=15'
+import {allPairs,putPair,taskBox,restartBox,deposit,readBox} from './relay-store.js?v=15'
+// Only the two shipped desktop listeners. Neither a URL fragment nor a
+// stored preference may supply a host, path, or arbitrary port.
+const ports=[19787,19786]
+const verifiedPorts=new Map()
+function destinations(pair,op){
+ const known=verifiedPorts.get(pair.key)
+ if(op!=='pair'&&op!=='list'){
+   check(ports.includes(known),'请先重新同步工作站清单。')
+   return [known]
+ }
+ const first=known??(ports.includes(pair.port)?pair.port:pair.paired?19786:19787)
+ return [first,...ports.filter(p=>p!==first)]
+}
 const alg={name:'ECDSA',namedCurve:'P-256'}
 const signatureAlg={name:'ECDSA',hash:'SHA-256'}
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true})
@@ -39,16 +51,33 @@ async function exchange(pair,op,params={}){
  const nonce=crypto.randomUUID()
  const body=encode(encoder.encode(JSON.stringify({...params,op,nonce,server:pair.key,client:pair.client,at:Date.now()})))
  const signature=encode(await crypto.subtle.sign(signatureAlg,pair.privateKey,encoder.encode(body)))
- const response=await fetch(endpoint,{method:'POST',credentials:'omit',mode:'cors',redirect:'error',referrerPolicy:'no-referrer',
-   cache:'no-store',headers:{'Content-Type':'application/json','X-HEPS3-Relay':'2'},
-   body:JSON.stringify({body,signature}),signal:AbortSignal.timeout(op==='file'?120000:10000)})
- check(response.ok,'工作站尚未传输或配对已变化，请先在工作站点击「传输数据」。')
- if(op==='file')return response
- const length=Number(response.headers.get('content-length'))
- check(length>0&&length<=600000)
- const result=await open(await response.json(),pair.key)
- check(result.op===op&&result.nonce===nonce&&result.account===pair.account)
- return result
+ let offline
+ for(const port of destinations(pair,op)){
+   let response
+   try{
+     response=await fetch('http://127.0.0.1:'+port+'/heps3/receive-v2',{
+       method:'POST',credentials:'omit',mode:'cors',redirect:'error',referrerPolicy:'no-referrer',
+       cache:'no-store',headers:{'Content-Type':'application/json','X-HEPS3-Relay':'2'},
+       body:JSON.stringify({body,signature}),signal:AbortSignal.timeout(op==='file'?120000:10000)})
+   }catch(error){
+     if(!(error instanceof TypeError)&&error.name!=='TimeoutError')throw error
+     offline=error
+     continue
+   }
+   // A second local installation rejects a key that belongs to its peer.
+   // A malformed or unsigned success must fail immediately, without fallback.
+   if(!response.ok)continue
+   if(op==='file')return response
+   const length=Number(response.headers.get('content-length'))
+   check(length>0&&length<=600000)
+   const result=await open(await response.json(),pair.key)
+   check(result.op===op&&result.nonce===nonce&&result.account===pair.account)
+   if(op==='pair')check(result.client===pair.client)
+   if(op==='list'||op==='pair')verifiedPorts.set(pair.key,port)
+   return result
+ }
+ if(offline)throw offline
+ throw Error('工作站尚未传输或配对已变化，请先在工作站点击「传输数据」。')
 }
 export async function pairWorkstation(fragment,confirmedCode){
  const ticket=await readTicket(fragment)
@@ -57,9 +86,8 @@ export async function pairWorkstation(fragment,confirmedCode){
  const pair=prior||await newPair(ticket)
  // Persist the non-exportable browser key before acknowledging the workstation.
  if(!prior)await putPair(pair)
- const response=await exchange(pair,'pair',{ticket:ticket.nonce})
- check(response.client===pair.client)
- await putPair({...pair,paired:true})
+ await exchange(pair,'pair',{ticket:ticket.nonce})
+ await putPair({...pair,paired:true,port:verifiedPorts.get(pair.key)})
  return pullResults()
 }
 

@@ -1,7 +1,7 @@
-import {validateData,activeClusters,clusterName,escapeHTML as h} from './model.js?v=14'
-import {$,options,chemistry} from './views.js?v=14'
-import {isPure,rowSites} from './systems.js?v=14'
-import {icon} from './icons.js?v=14'
+import {validateData,activeClusters,clusterName,escapeHTML as h} from './model.js?v=15'
+import {$,options,chemistry} from './views.js?v=15'
+import {isPure,rowSites} from './systems.js?v=15'
+import {icon} from './icons.js?v=15'
 
 const labels={status:'状态',owner:'负责人',cluster:'集群',jobId:'作业号',path:'计算目录',resultPath:'结果位置',submittedAt:'提交时间',startedAt:'开始时间',endedAt:'结束时间',durationSeconds:'计算时间',cores:'核数',nodes:'节点数',gapEv:'带隙',dos:'总 DOS',magneticMoment:'磁矩情况（磁序）',magnetism:'磁矩分析',energyHa:'总能量',notes:'备注'}
 export function newTask(config,rows,{id,counts,owner='',cluster='',path=''}){

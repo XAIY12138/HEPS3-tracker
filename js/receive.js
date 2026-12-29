@@ -1,5 +1,5 @@
-import {pairWorkstation,readTicket} from './relay-client.js?v=14'
-import {verifyPacket,approvePacket} from './relay-inbox.js?v=14'
+import {pairWorkstation,readTicket} from './relay-client.js?v=15'
+import {verifyPacket,approvePacket} from './relay-inbox.js?v=15'
 
 // No path in the query string, HTTP request or referrer. Remove the
 // fragment before any user interaction, including verification failures.
@@ -50,7 +50,8 @@ async function receive(confirmed=false){
       let received
       try{received=await pairWorkstation(packet,code)}
       catch(err){
-        display('尚未完成配对',err instanceof TypeError?'请保持工作站登录，允许本机网络访问后重试。':err.message)
+        const offline=err instanceof TypeError||err.name==='TimeoutError'
+        display('尚未完成配对',offline?'未能连接本机 Sync2 或 Sync2-OUT。请保持发起传输的工作站登录，允许本机网络访问后重试。若链接已过期，请从工作站重新打开配对页。':err.message)
         approve.disabled=cancel.disabled=false
         return
       }
